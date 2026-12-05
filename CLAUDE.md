@@ -9,13 +9,15 @@
 - `tester` writes tests in `tests/` and runs them after every change to `src/game` or `src/bots`.
 - `experiment-runner` writes scripts in `experiments/` and results in `results/`.
 - `researcher` writes only `research/notes.md`.
-- `report-writer` writes only `report/`.
+- `report-writer` writes only `report/notes/`. It never writes `report/report.md`; it returns the proposed `report.md` update as text.
+- The main session reviews that text (numbers sourced from `results/`, no invented methods) and writes it into `report/report.md` itself.
 
 ## Workflow
 - Follow the roadmap in `PLAN.md` phase by phase.
 - Before each phase, show the user the detailed plan for that phase and wait for approval.
 - After `coder` finishes, `tester` writes and runs tests. A phase is finished only when its tests pass.
-- Commit each finished phase, then give the user a short summary.
+- At the end of every phase, `report-writer` writes a short lab note in `report/notes/phase-N.md` (what we built, which algorithm and why, results with numbers from `results/`, surprises, open questions), and returns the update for the matching section of `report/report.md` as text; the main session reviews it and writes it into `report/report.md`.
+- Commit each finished phase (including its lab note), then give the user a short summary.
 
 ## Git
 - Never add a `Co-Authored-By` line (or any other AI attribution) to commits or pull requests.
