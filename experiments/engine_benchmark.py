@@ -1,7 +1,13 @@
 """Phase 1 benchmark: bitboard engine vs list-based reference engine.
 
-Run from the repo root: python experiments/engine_benchmark.py
+Run from the repo root:
+    python experiments/engine_benchmark.py --label <run_label>
+
+Rows are APPENDED to results/engine_benchmark.csv. engine_version is the short git
+hash of the last commit touching the measured code (src/game for the bitboard engine,
+tests/reference_board.py for the list reference), plus "-dirty" if it has uncommitted changes.
 """
+import argparse
 import os
 import platform
 import random
@@ -84,7 +90,22 @@ def import_cost():
     return vals
 
 
+def engine_version(path):
+    h = subprocess.run(["git", "log", "-1", "--format=%h", "--", path], cwd=ROOT,
+                       capture_output=True, text=True, check=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", path], cwd=ROOT,
+                           capture_output=True, text=True, check=True).stdout.strip()
+    return h + ("-dirty" if dirty else "")
+
+
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--label", required=True, help="run label stored in the run_label column")
+    ap.add_argument("--out", default=None,
+                    help="CSV to append to (default: results/engine_benchmark.csv under the repo root)")
+    args = ap.parse_args()
+    versions = {"bitboard": engine_version("src/game"),
+                "list_reference": engine_version("tests/reference_board.py")}
     boards = collect_boards()
     grids = [to_grid(b) for b in boards]
     assert all(from_grid(g) == b for g, b in zip(grids, boards))
@@ -101,10 +122,11 @@ def main():
                 rows.append(dict(date=today, engine=engine, operation=op, n_calls=n_calls,
                                  total_seconds=dt, calls_per_second=n_calls / dt,
                                  microseconds_per_call=dt / n_calls * 1e6, seed=SEED,
-                                 python_version=platform.python_version(), platform=platform.platform()))
+                                 python_version=platform.python_version(), platform=platform.platform(),
+                                 engine_version=versions[engine], run_label=args.label))
     df = pd.DataFrame(rows)
-    out = os.path.join(ROOT, "results", "engine_benchmark.csv")
-    df.to_csv(out, index=False)
+    out = args.out or os.path.join(ROOT, "results", "engine_benchmark.csv")
+    df.to_csv(out, mode="a", header=not os.path.exists(out), index=False)
 
     med = df.groupby(["operation", "engine"])["microseconds_per_call"].median().unstack()
     summ = pd.DataFrame({

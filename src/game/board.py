@@ -60,12 +60,20 @@ def _pack(cells: list[int]) -> int:
     return cells[0] | (cells[1] << 4) | (cells[2] << 8) | (cells[3] << 12)
 
 
-def _build_tables() -> tuple[list[int], list[int], list[int], list[int]]:
-    """Build left/right result-row and score-gain tables for all rows."""
+def _build_tables() -> (
+    tuple[list[int], list[int], list[int], list[int], bytes, bytes]
+):
+    """Build left/right result-row, score-gain and "row changes" tables.
+
+    The last two tables hold 1 where a left (resp. right) move changes the
+    row and 0 otherwise; they let legality checks skip building a new board.
+    """
     left = [0] * 65536
     right = [0] * 65536
     left_score = [0] * 65536
     right_score = [0] * 65536
+    left_changes = bytearray(65536)
+    right_changes = bytearray(65536)
     for row in range(65536):
         cells = [(row >> (4 * i)) & 0xF for i in range(4)]
         new, score = _move_row_left(cells)
@@ -74,10 +82,26 @@ def _build_tables() -> tuple[list[int], list[int], list[int], list[int]]:
         new_r, score_r = _move_row_left(cells[::-1])
         right[row] = _pack(new_r[::-1])
         right_score[row] = score_r
-    return left, right, left_score, right_score
+        left_changes[row] = left[row] != row
+        right_changes[row] = right[row] != row
+    return (
+        left,
+        right,
+        left_score,
+        right_score,
+        bytes(left_changes),
+        bytes(right_changes),
+    )
 
 
-_LEFT, _RIGHT, _LEFT_SCORE, _RIGHT_SCORE = _build_tables()
+(
+    _LEFT,
+    _RIGHT,
+    _LEFT_SCORE,
+    _RIGHT_SCORE,
+    _LEFT_CHANGES,
+    _RIGHT_CHANGES,
+) = _build_tables()
 
 
 def transpose(board: int) -> int:
@@ -121,14 +145,42 @@ def move(board: int, direction: Direction) -> tuple[int, int]:
     return transpose(new), gain
 
 
+def _any_row_changes(board: int, changes: bytes) -> bool:
+    """Return True if any of the four rows is flagged in ``changes``."""
+    return bool(
+        changes[board & _ROW_MASK]
+        or changes[(board >> 16) & _ROW_MASK]
+        or changes[(board >> 32) & _ROW_MASK]
+        or changes[board >> 48]
+    )
+
+
 def legal_moves(board: int) -> list[Direction]:
-    """Return the directions that change the board."""
-    return [d for d in Direction if move(board, d)[0] != board]
+    """Return the directions that change the board, in Direction order."""
+    t = transpose(board)
+    result: list[Direction] = []
+    if _any_row_changes(t, _LEFT_CHANGES):
+        result.append(Direction.UP)
+    if _any_row_changes(t, _RIGHT_CHANGES):
+        result.append(Direction.DOWN)
+    if _any_row_changes(board, _LEFT_CHANGES):
+        result.append(Direction.LEFT)
+    if _any_row_changes(board, _RIGHT_CHANGES):
+        result.append(Direction.RIGHT)
+    return result
 
 
 def is_game_over(board: int) -> bool:
     """Return True if no move changes the board."""
-    return not legal_moves(board)
+    # Horizontal moves first: they need no transpose.
+    if _any_row_changes(board, _LEFT_CHANGES) or _any_row_changes(
+        board, _RIGHT_CHANGES
+    ):
+        return False
+    t = transpose(board)
+    return not (
+        _any_row_changes(t, _LEFT_CHANGES) or _any_row_changes(t, _RIGHT_CHANGES)
+    )
 
 
 def empty_cells(board: int) -> list[int]:
