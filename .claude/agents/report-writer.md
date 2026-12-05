@@ -1,7 +1,7 @@
 ---
 name: report-writer
 description: Writes and updates report/report.md from the code and the results in results/. Use when new results are ready to be written up.
-model: sonnet
+model: claude-sonnet-5-5
 tools: Read, Grep, Glob, Edit, Write
 ---
 
