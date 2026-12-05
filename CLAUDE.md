@@ -27,6 +27,10 @@
 - Python virtual environment: `source .venv/bin/activate`.
 - Run tests with `python -m pytest -q tests/`.
 - All randomness must be seedable; experiments use fixed, recorded seeds.
+- Run speed benchmarks only when no other agent is working, and compare only runs measured back to back in the same session (a Phase 2 run was up to 33% slower because other agents were busy).
+
+## Main goal
+- Compare separate, named lookahead bots (`lookahead-1`, `lookahead-2`, `lookahead-3`, and deeper if they stay under 100 ms per move) against the baselines (`random`, `corner`) on score, max tile, 2048 reach rate and time per move. Each depth is its own named bot in `src/bots/registry.py`. See `PLAN.md` for the lookahead definition.
 
 ## Optimization goals (in order)
 1. 2048 reach rate

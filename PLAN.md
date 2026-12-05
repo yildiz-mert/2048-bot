@@ -1,5 +1,11 @@
 # Roadmap
 
+## Main goal
+
+Build separate bots that look ahead different numbers of moves — 1-move, 2-move and 3-move lookahead, and deeper if feasible — and compare how far each one gets: score, max tile, 2048 reach rate, and time per move. Each depth is its own named bot (`lookahead-1`, `lookahead-2`, `lookahead-3`, ...) so the depths can be compared side by side in the experiments and the report, together with the baselines (`random`, `corner`).
+
+Lookahead definition: a depth-d bot looks at d of its own moves. Between two own moves it averages over the random tile spawn (chance node: every empty cell, 2 with p = 0.9, 4 with p = 0.1). After its last own move it evaluates the resulting board with the Phase 3 heuristic, without a further spawn. So `lookahead-1` is greedy (one move, then evaluate), and `lookahead-2` and deeper are expectimax.
+
 Optimization goals, in order: 2048 reach rate, average score, max tile, time per move (must stay under 100 ms).
 
 Each phase: commander plans → user approves → `coder` implements → `tester` tests → `report-writer` writes the lab note `report/notes/phase-N.md` and returns the `report/report.md` update as text → commander reviews it and writes it into `report/report.md` → commit → summary.
@@ -10,10 +16,10 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 |---|-------|--------|
 | 1 | Game engine: 4x4 board, slide/merge rules, random 2 (90%) / 4 (10%) spawns, score, game-over check, seedable RNG | Done |
 | 2 | Baseline bots: random bot and a simple corner-strategy bot | Done |
-| 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner | Not started |
-| 4 | Expectimax bot with depth 1–3 | Not started |
+| 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Approved |
+| 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Not started |
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Not started |
-| 6 | Ablation: turn heuristics off one by one; compare expectimax depths | Not started |
+| 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Not started |
 | 7 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
 | 8 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
 
@@ -44,3 +50,23 @@ Representation: 64-bit bitboard, 4 bits per cell holding the tile exponent (0 = 
 - Smoke run: 10 games per bot (full 100-game experiments are Phase 5).
 - Lab note `report/notes/phase-2.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 2: random and corner baseline bots`.
+
+### Phase 3 – Heuristic evaluation and `lookahead-1` (approved 2026-12-05)
+
+- Research first (researcher): proposes starting weights for the four heuristic terms, with sources, in `research/notes.md`. The commander reviews them before handing them to the coder.
+- `src/bots/heuristics.py` (coder):
+  - `evaluate(board: int, weights: Weights) -> float`, the weighted sum of four terms: number of empty cells, monotonicity (tiles increase or decrease in one direction along rows and columns), smoothness (small value differences between neighbouring tiles), and max tile in a corner.
+  - Speed: empty cells, monotonicity and smoothness are precomputed per row over all 65,536 rows (like the Phase 1 move tables); columns use the transposed board.
+  - `Weights`, a frozen dataclass with one weight per term. A weight of 0 switches its term off completely; Phase 6 ablation builds on this.
+- `src/bots/lookahead_bot.py` (coder): `LookaheadBot(depth: int, weights: Weights)` with name `lookahead-{depth}`. Phase 3 implements depth 1 only: for each legal move, evaluate the board after the move (no spawn) and pick the best; ties are broken deterministically. The class is designed so Phase 4 adds depth >= 2 (expectimax with chance nodes) without changing its interface.
+- `src/bots/registry.py` (coder): named bots for experiments and the report: `make_bot(name: str, seed: int | None = None) -> Bot` and `BOT_NAMES`, covering `random`, `corner` and `lookahead-1` (Phase 4 adds `lookahead-2`, `lookahead-3`, ...).
+- `tests/` (tester): each heuristic term on hand-built boards; the table-based `evaluate` against a naive grid-based computation on 10,000 random boards; a weight of 0 removes its term exactly; `lookahead-1` only makes legal moves, picks the move with the best evaluation, and is deterministic; registry names map to the right bots.
+- `experiments/` (experiment-runner): `evaluate` speed benchmark on a quiet machine, saved to `results/eval_benchmark.csv`; 10 smoke games of `lookahead-1` (full 100-game experiments are Phase 5).
+- Lab note `report/notes/phase-3.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 3: heuristic board evaluation and lookahead-1 bot`.
+
+### Phase 4 – Expectimax lookahead bots (outline, to be detailed and approved before the phase starts)
+
+- Extend `LookaheadBot` to depth >= 2 with expectimax: max over own moves, average over spawns between own moves, evaluation after the last own move.
+- Register `lookahead-2` and `lookahead-3`. Measure time per move, and register deeper bots (`lookahead-4`, ...) only if their mean time per move stays under 100 ms. Possible speedups (from researcher): transposition table, chance-node pruning by cumulative probability.
+- Each depth is a separate named bot in the registry, so Phase 5 runs all of them side by side with the same seeds.
