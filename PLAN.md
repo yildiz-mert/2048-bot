@@ -16,7 +16,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 |---|-------|--------|
 | 1 | Game engine: 4x4 board, slide/merge rules, random 2 (90%) / 4 (10%) spawns, score, game-over check, seedable RNG | Done |
 | 2 | Baseline bots: random bot and a simple corner-strategy bot | Done |
-| 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Approved |
+| 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Done |
 | 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Not started |
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Not started |
 | 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Not started |

@@ -4,11 +4,12 @@
 
 This project builds bots that play 2048 and compares them on a fixed set of measures. In order of priority, these are the rate of reaching the 2048 tile, the average score, the maximum tile, and the time per move, which must stay under 100 ms. Every random choice is seedable, and experiments use fixed, recorded seeds.
 
-So far two phases are finished.
+So far three phases are finished.
 - Phase 1 is a fast 2048 game engine in pure Python.
 - Phase 2 is two baseline bots (a random player and a corner-keeping player), a runner that plays full games and records results, and a faster legality check in the engine.
+- Phase 3 is a heuristic board evaluation with four terms and the first search bot, `lookahead-1`, which looks one own move ahead.
 
-The baselines give the later bots (heuristic search and expectimax) something concrete to beat. Results for the bots themselves are not available yet. They come with the full experiments in Phase 5.
+The baselines and `lookahead-1` give the later expectimax bots (`lookahead-2`, `lookahead-3`, and deeper if they stay under 100 ms per move) something concrete to beat. The only bot results so far come from a 10-game smoke test (see Results). The full experiments with 100 games per bot come in Phase 5.
 
 ## Methods
 
@@ -48,6 +49,36 @@ In Phase 1, `legal_moves` and `is_game_over` tried all four directions with a fu
 - **CornerBot**. It is deterministic and returns the first legal move in the order DOWN > LEFT > RIGHT > UP, which tends to keep the large tiles in the bottom-left corner. This is a simple, well-known human strategy. It raises an error on a game-over board.
 - **Runner** (`play_game(bot, seed, max_moves=None)`). It plays one game on `Game(seed)` and returns a frozen `GameRecord` with the bot name, seed, score, max tile, number of moves, total time, mean time per move (ms) and max time per move (ms). Only the `choose_move` call is timed, not the game step. If a bot returns an illegal move, the runner raises `RuntimeError`.
 
+### Heuristic evaluation (Phase 3)
+
+`evaluate(board, weights)` in `src/bots/heuristics.py` is a weighted sum of four terms. All terms work on tile exponents r (0 is empty, 1 is a 2, 2 is a 4, and so on), not on tile values.
+
+`evaluate = empty * empty_cells - monotonicity * mono - smoothness * smooth + corner * corner`
+
+- **Empty:** the number of empty cells.
+- **Monotonicity:** for each row and column, `left` is the sum over the three neighbour pairs of max(0, r[i-1]^4 - r[i]^4), and `right` is the same with the sign swapped. The penalty is min(left, right), so a row that is monotone in either direction costs 0. Empty cells count as rank 0.
+- **Smoothness:** the sum of |r_a - r_b| over neighbouring non-empty cells, skipping empty cells in between.
+- **Corner:** 1 if a tile with the maximum exponent sits in any of the four corners, otherwise 0.
+
+Monotonicity and smoothness are penalties and are subtracted. A weight of 0 switches its term off completely, which the Phase 6 ablation will use.
+
+For speed, the empty count, monotonicity, smoothness and the row maximum are precomputed once at import over all 65,536 rows, like the move tables. A board evaluation sums the row lookups, and the column terms use the same tables on the transposed board. The corner term takes the maximum of the four row maxima and checks the four corner cells.
+
+Starting weights (`DEFAULT_WEIGHTS`):
+
+| Term | Weight | Provenance |
+|---|---|---|
+| empty | 270 | nneonneo/2048-ai |
+| monotonicity | 47 (power 4) | nneonneo/2048-ai |
+| smoothness | 30 | unsourced starting guess, not tuned |
+| corner | 2000 | unsourced starting guess, not tuned |
+
+nneonneo's code has no smoothness or corner term, so those two weights are guesses to be tuned later.
+
+### The `lookahead-1` bot (Phase 3)
+
+`LookaheadBot(depth, weights)` in `src/bots/lookahead_bot.py` is named `lookahead-{depth}`. Only depth 1 is implemented now. For each legal move it evaluates the board after the move, without simulating a tile spawn, and picks the best value. Illegal moves are never evaluated. Ties are broken deterministically in the order DOWN, LEFT, RIGHT, UP. Depth 2 and deeper (expectimax with chance nodes) come in Phase 4. `src/bots/registry.py` provides `make_bot(name, seed)` for `random`, `corner` and `lookahead-1`.
+
 ## Experimental Setup
 
 ### Correctness tests
@@ -61,6 +92,12 @@ In Phase 1, `legal_moves` and `is_game_over` tried all four directions with a fu
   - `max_moves` stops a game early.
   - The timing fields are consistent.
   - An illegal move raises an error.
+- Heuristic and lookahead tests (Phase 3), 74 new tests (193 in total, all passing):
+  - Each heuristic term on hand-built boards.
+  - The table-based `evaluate` against a naive grid-based computation on 10,000 random boards.
+  - A weight of 0 removes its term exactly.
+  - `lookahead-1` plays only legal moves, picks the best-evaluated move, is deterministic and follows the tie-break order.
+  - The registry names map to the right bots.
 
 ### Engine benchmark
 
@@ -75,9 +112,14 @@ All engine numbers come from `results/engine_benchmark.csv`.
   - `phase2-after-legal-moves-speedup`: the Phase 2 "after" run. Its bitboard rows carry engine_version `afd5ded-dirty` because the change was not committed yet.
   - `phase2-before-legal-moves-speedup`: an earlier "before" run that was disturbed by other work (see Discussion). It is not used in the tables.
 
+### Evaluation benchmark and smoke games (Phase 3)
+
+- `results/eval_benchmark.csv`: median of 5 repeats, 2,000 boards per repeat taken from a pool of 3,329 boards (positions before each move in 10 `lookahead-1` games), seed 20240601, Python 3.12.7.
+- `results/phase3_smoke_games.csv` and `results/phase3_smoke_summary.csv`: 10 games each for `random`, `corner` and `lookahead-1`, seeds 0 to 9. This is a smoke test, not the Phase 5 experiment, and 10 games are too few for reach rates or reliable comparisons.
+
 ### Bot experiments
 
-Bot results are not part of this version of the report. Score, max tile, 2048 reach rate and time per move for RandomBot and CornerBot come from the full experiments in Phase 5, with 100 games per bot.
+Apart from the 10-game smoke test above, bot results come from the full experiments in Phase 5, with 100 games per bot.
 
 ## Results
 
@@ -105,9 +147,37 @@ Source: `results/engine_benchmark.csv`, run_labels `phase2-before-rerun-quiet` (
 
 `move` was not changed, so its 0.99x is measurement noise. In the after run, bitboard `legal_moves` is 17.1x and `is_game_over` is 85.1x faster than the list reference (18.992 / 1.109 and 19.017 / 0.224, same CSV). A `legal_moves` call now costs about 1.03x a `move` call (1.109 us against 1.073 us).
 
-### Bot performance
+### Phase 3: evaluation speed
 
-`results/` contains no bot results yet. They come in Phase 5.
+Source: `results/eval_benchmark.csv`, median microseconds per call.
+
+| Function | us per call | Calls per second |
+|---|---|---|
+| `empty_term` | 0.192 | 5,202,684 |
+| `monotonicity_term` | 0.812 | 1,231,116 |
+| `smoothness_term` | 0.794 | 1,258,918 |
+| `corner_term` | 0.464 | 2,152,950 |
+| `evaluate` (all four terms) | 2.558 | 390,930 |
+| `LookaheadBot(1).choose_move` | 15.159 | 65,967 |
+
+One `lookahead-1` move costs about 15 us, far below the 100 ms budget. The four terms called separately sum to 2.262 us, close to the 2.558 us of one `evaluate` call.
+
+### Bot performance (10-game smoke test, seeds 0 to 9, not the Phase 5 experiment)
+
+Source: `results/phase3_smoke_summary.csv`.
+
+| Bot | Mean score | Median score | Std score | Max score | Mean ms/move | Max ms/move | Max tile 256 / 512 / 1024+ (games) | Reached 2048 |
+|---|---|---|---|---|---|---|---|---|
+| random | 919.6 | 868.0 | 319.4 | 1500 | 0.00158 | 0.00596 | 0 / 0 / 0 | 0 |
+| corner | 2638.8 | 2772.0 | 1512.4 | 6036 | 0.00156 | 0.00513 | 5 / 1 / 0 | 0 |
+| lookahead-1 | 4678.0 | 4872.0 | 1846.7 | 7708 | 0.01601 | 0.05458 | 3 / 5 / 0 | 0 |
+
+Games ending below 256 (source: `results/phase3_smoke_games.csv`, because the summary has no such columns):
+- random: 5 games at 128 and 5 at 64.
+- corner: 3 games at 128 and 1 at 64.
+- lookahead-1: 2 games at 128.
+
+The `lookahead-1` mean score is 5.09x random and 1.77x corner (ratios of the summary values). Its games last from 167 to 542 moves (`moves` column of the games CSV).
 
 ## Discussion
 
@@ -117,12 +187,21 @@ Source: `results/engine_benchmark.csv`, run_labels `phase2-before-rerun-quiet` (
 
 **Noise in the first "before" run.** The first "before" run (`phase2-before-legal-moves-speedup`) was slow for unchanged code, because other agents were running at the same time. Its bitboard medians were 1.411 us for `move`, 6.189 us for `legal_moves` and 6.226 us for `is_game_over`, against 1.164, 5.335 and 5.333 us in `phase1-baseline` (+21%, +16%, +17%). Against the quiet rerun (1.064, 4.815, 4.826 us) the differences are +33%, +29% and +29%. The list reference in that run was only about 6% slower (4.903 against 4.634 us for `move`), so the disturbance was not uniform. The "before" was therefore measured again, back to back with the "after" run, on a quiet machine, using a worktree of the Phase 1 commit. The noisy rows stay in the CSV under their own label. The lesson is that benchmarks should be run in isolation. The quiet rerun is also a little faster than `phase1-baseline` (for example 1.064 against 1.164 us for `move`), so only runs from the same session should be compared.
 
+**Greedy lookahead helps, but its variance is high.** In the smoke test `lookahead-1` scores 4678.0 on average, against 2638.8 for `corner` and 919.6 for `random` (`results/phase3_smoke_summary.csv`). Its standard deviation is 1846.7. Seeds 2 and 3 end at 128 (scores 1872 and 1660, `results/phase3_smoke_games.csv`), while five games end at 512. No bot reached 1024 or 2048 in 10 games, so the 2048 reach rate (goal 1) is 0 of 10 for all three. Ten games cannot rank the bots reliably.
+
+**The corner weight is small next to monotonicity.** The monotonicity penalty is 47 times r^4 differences. A single tile strictly inside a line (not at either end) with empty cells around it costs 47*r^4 in that line: 3,807 for an 8, 12,032 for a 16, 308,367 for a 512. The corner bonus is a flat 2000, so from an 8 upward one misplaced tile costs more than the whole bonus. A large tile on an edge but not in a corner is still penalised along that edge, and only in a corner is it at the end of both its row and its column. So monotonicity may already push big tiles into corners, and the corner term may be nearly redundant. This is an inference from the formulas. No ablation has been run yet.
+
+**Weights are untuned.** Only the empty (270) and monotonicity (47, power 4) weights come from a source (nneonneo/2048-ai). Smoothness (30) and corner (2000) are guesses.
+
 **Open questions.**
-- Is `legal_moves` now cheap enough relative to `move` for expectimax? This is measured in Phase 4 against the 100 ms budget.
-- Should the benchmark include near-terminal boards, so that the `is_game_over` number is not optimistic?
-- Should benchmark runs be isolated from other work by default?
-- The one-time cost of building the row tables at import was not saved to `results/`, so it is not quantified.
+- Do smoothness and corner help at all, and how should the weights be tuned? The Phase 6 ablation and tuning address this.
+- How much will expectimax add in Phase 4 over `lookahead-1`, especially for the 2048 reach rate?
+- Is a depth of 3 or more affordable? A `lookahead-1` move costs about 15 us, and deeper search multiplies the node count, so this must be measured in Phase 4.
+- The smoke summary CSV has max-tile counts only from 256 up. The Phase 5 summary should carry a full max-tile histogram.
+- Should the engine benchmark include near-terminal boards, so that the `is_game_over` number is not optimistic? (From Phase 2.)
+- Should benchmark runs be isolated from other work by default? (From Phase 2.)
+- The one-time cost of building the row tables at import was not saved to `results/`, so it is not quantified. (From Phase 2.)
 
 ## Conclusion
 
-The project now has a bitboard 2048 engine that is about 4x faster than a list-based reference. It also has a Bot protocol, two baseline bots (RandomBot and CornerBot), and a runner that records score, max tile, moves and per-move time. A Phase 2 change to the engine made `legal_moves` 4.3x and `is_game_over` 21.6x faster, so a legality check now costs about as much as one move. The `is_game_over` figure is measured on boards from random play and is optimistic for near-terminal boards. How well the baselines play is not yet measured. This comes with the 100-game experiments in Phase 5, followed by the heuristic and expectimax bots.
+The project now has a bitboard 2048 engine that is about 4x faster than a list-based reference, with legality checks that cost about as much as one move (Phase 2). It also has a Bot protocol, two baseline bots (RandomBot and CornerBot), a runner, and a four-term heuristic evaluation with per-row lookup tables. The first search bot, `lookahead-1`, picks the move whose resulting board has the best heuristic value, at about 15 us per move. In a 10-game smoke test it averaged 4678.0 points, against 2638.8 for the corner bot and 919.6 for the random bot. It is also the most variable, with games ending at 128 and at 512, and no bot reached 1024 or 2048. These numbers come from only 10 games per bot, and two of the four weights are untuned guesses. Phase 4 adds the expectimax bots `lookahead-2` and `lookahead-3`, and the 100-game experiments in Phase 5 will measure the 2048 reach rate properly.
