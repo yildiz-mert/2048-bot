@@ -19,6 +19,9 @@ class GameRecord:
 
     ``move_times_ms`` holds every per-move ``choose_move`` time in milliseconds
     when the game was played with ``record_times=True``, else ``None``.
+    ``boards`` holds the board (int) passed to ``choose_move`` before each move
+    when played with ``record_boards=True`` (so ``len(boards) == moves``), else
+    ``None``.
     ``first_move_to_tile`` is an immutable tuple of ``(tile, move)`` pairs, one
     per tile in ``MILESTONE_TILES`` (512, 1024, 2048). ``move`` is the 1-based
     number of moves made when the max tile first became >= ``tile``, or ``None``
@@ -37,6 +40,7 @@ class GameRecord:
     first_move_to_tile: tuple[tuple[int, int | None], ...] = tuple(
         (tile, None) for tile in MILESTONE_TILES
     )
+    boards: tuple[int, ...] | None = None
 
 
 def play_game(
@@ -44,19 +48,24 @@ def play_game(
     seed: int,
     max_moves: int | None = None,
     record_times: bool = False,
+    record_boards: bool = False,
 ) -> GameRecord:
     """Play one game of ``bot`` on ``Game(seed)`` and return its record.
 
     Only ``bot.choose_move`` is timed. Stops when the game is over or after
     ``max_moves`` moves. With ``record_times`` the per-move times (ms) are stored
-    in the record. The move at which each milestone tile was first reached is
+    in the record; with ``record_boards`` the board before each move is stored.
+    The move at which each milestone tile was first reached is
     always tracked. Raises ``RuntimeError`` if the bot returns an illegal move.
     """
     game = Game(seed)
     times: list[float] = []
+    boards: list[int] = []
     reached: dict[int, int | None] = {tile: None for tile in MILESTONE_TILES}
     pending = list(MILESTONE_TILES)  # milestones not reached yet, ascending
     while not game.done and (max_moves is None or len(times) < max_moves):
+        if record_boards:
+            boards.append(game.board)
         start = time.perf_counter()
         direction = bot.choose_move(game.board)
         times.append(time.perf_counter() - start)
@@ -81,4 +90,5 @@ def play_game(
         max_move_time_ms=max(times) * 1000 if n else 0.0,
         move_times_ms=tuple(t * 1000 for t in times) if record_times else None,
         first_move_to_tile=tuple(reached.items()),
+        boards=tuple(boards) if record_boards else None,
     )

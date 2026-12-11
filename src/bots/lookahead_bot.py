@@ -56,18 +56,21 @@ class LookaheadBot:
         depth: int,
         weights: Weights = DEFAULT_WEIGHTS,
         use_tt: bool = True,
+        *,
+        name: str | None = None,
     ) -> None:
         """Create the bot; raises ValueError for depth < 1.
 
         ``use_tt`` toggles the per-move transposition table and leaf cache;
-        results are bit-identical either way.
+        results are bit-identical either way. ``name`` overrides the default
+        bot name ``lookahead-{depth}`` (used for named ablation variants).
         """
         if depth < 1:
             raise ValueError(f"depth must be >= 1, got {depth}")
         self.depth = depth
         self.weights = weights
         self.use_tt = use_tt
-        self.name = f"lookahead-{depth}"
+        self.name = name if name is not None else f"lookahead-{depth}"
 
     def root_values(self, board: int) -> dict[Direction, float]:
         """Return the search value of every legal root move.

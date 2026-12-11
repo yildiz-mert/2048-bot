@@ -99,7 +99,7 @@ def test_game_record_is_dataclass_with_fields():
     names = [f.name for f in dataclasses.fields(GameRecord)]
     assert names == ["bot_name", "seed", "score", "max_tile", "moves",
                      "total_time_s", "mean_move_time_ms", "max_move_time_ms",
-                     "move_times_ms", "first_move_to_tile"]
+                     "move_times_ms", "first_move_to_tile", "boards"]
 
 
 # --- record_times and first_move_to_tile ---

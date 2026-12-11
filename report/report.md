@@ -4,14 +4,15 @@
 
 This project builds bots that play 2048 and compares them on a fixed set of measures. In order of priority, these are the rate of reaching the 2048 tile, the average score, the maximum tile, and the time per move, which must stay under 100 ms. Every random choice is seedable, and experiments use fixed, recorded seeds.
 
-So far five phases are finished.
+So far six phases are finished.
 - Phase 1 is a fast 2048 game engine in pure Python.
 - Phase 2 is two baseline bots (a random player and a corner-keeping player), a runner that plays full games and records results, and a faster legality check in the engine.
 - Phase 3 is a heuristic board evaluation with four terms and the first search bot, `lookahead-1`, which looks one own move ahead.
 - Phase 4 is exact expectimax search. It adds `lookahead-2` and `lookahead-3`, which look two and three own moves ahead and average over the random tile spawn.
 - Phase 5 is the 100-game comparison of all five bots (seeds 0-99), with confidence intervals.
+- Phase 6 is a heuristic ablation (one term removed at a time) and a depth comparison, with a pre-registered test of the Phase 3 suspicion that the corner term is redundant.
 
-In the 100-game comparison, `lookahead-3` reaches 2048 in 91 of 100 games and `lookahead-2` in 61 of 100, whereas `random`, `corner` and `lookahead-1` reach it in none (`results/phase5_summary.csv`). All bots stay under the 100 ms budget on mean time per move; the slowest, `lookahead-3`, averages 6.572 ms. The 10-game smoke tests of Phases 3 and 4 are kept for reference, but the Phase 5 numbers are the ones to use.
+In the 100-game comparison, `lookahead-3` reaches 2048 in 91 of 100 games and `lookahead-2` in 61 of 100, whereas `random`, `corner` and `lookahead-1` reach it in none (`results/phase5_summary.csv`). All bots stay under the 100 ms budget on mean time per move; the slowest, `lookahead-3`, averages 6.572 ms. The 10-game smoke tests of Phases 3 and 4 are kept for reference, but the Phase 5 numbers are the ones to use. In Phase 6, monotonicity is the only heuristic term whose removal clearly lowers the 2048 reach rate (`results/phase6_paired.csv`). A pre-registered rule labels the corner term "harmful" at depth 3, but the evidence for that is thin (see Results and Discussion).
 
 ## Methods
 
@@ -90,6 +91,20 @@ nneonneo's code has no smoothness or corner term, so those two weights are guess
 - **Registry.** `src/bots/registry.py` provides `make_bot(name, seed)` for `random`, `corner`, `lookahead-1`, `lookahead-2` and `lookahead-3`. `lookahead-4` exists as `LookaheadBot(4)` but is not registered. It is only timed in this phase.
 - **Time budget.** The mean time per move must stay below 100 ms. p95 and max are only reported.
 
+### Ablation variants and statistics (Phase 6)
+
+`src/bots/registry.py` has `ABLATION_VARIANTS` (variant to `Weights`), and `make_bot("lookahead-{d}:{variant}")` builds the bot. `LookaheadBot` takes an optional `name`, and `play_game(..., record_boards=False)` can store the board before each move. Search and heuristic code are unchanged. A weight of 0 switches its term off; the other weights stay at empty 270, monotonicity 47, smoothness 30, corner 2000.
+- `full`: all four terms. `no-empty`, `no-mono`, `no-smooth`, `no-corner`: one weight set to 0.
+- `only-mono`: empty, smoothness and corner set to 0. `only-mono-corner`: empty and smoothness set to 0. `no-mono-corner`: monotonicity and corner set to 0.
+- `corner-20000`, `corner-200000`: corner weight changed.
+
+Statistics (no new dependencies):
+- Paired score difference with a paired bootstrap 95% CI (10,000 resamples, seed 20261211).
+- 2048 reach compared with an exact McNemar test on the discordant pairs.
+- Holm correction over the 12 leave-one-out comparisons (4 variants x 3 depths).
+- The corner hypothesis was pre-registered in `PLAN.md` as the primary test. Decision rule: "ineffective" if decision agreement is at least 99% at every depth AND McNemar p >= 0.05 AND the paired score CI contains 0; "useful" if `full` is significantly better; "harmful" if `no-corner` is significantly better.
+- Corner tests: T1, on 5,000 boards sampled with seed 6 from the `full` depth-3 games of seeds 0-19 (pool of 47,972 boards), how often `full` and `no-corner` choose different moves, and how often `corner_term` differs between root children; T2, paired outcome `full` against `no-corner`; T3, overlap with monotonicity (`only-mono-corner` against `only-mono`, and the counter-test `no-mono` against `no-mono-corner`); T4, a corner weight sweep.
+
 ## Experimental Setup
 
 ### Correctness tests
@@ -119,6 +134,11 @@ nneonneo's code has no smoothness or corner term, so those two weights are guess
   - `move_times_ms` has one entry per move and agrees with the total, mean and max time fields; it is `None` when `record_times=False`, and the game result is the same either way.
   - `first_move_to_tile` matches an independent step-by-step replay (games that reach 512 and games that do not), has exactly the milestone tiles in order, is monotone, and is `None` exactly when the tile was not reached.
   - `GameRecord` stays hashable, and `max_moves` truncation works with `record_times`.
+- Ablation tests (Phase 6), 308 tests in total, all passing (about 22 s; counts from `pytest`, not from `results/`):
+  - Every ablation variant maps to the expected weights and bot name at depths 1-3; malformed names raise `ValueError`; `BOT_NAMES` is unchanged.
+  - `lookahead-{d}:full` plays identically to `lookahead-{d}` (full games at depths 1-2, capped games at depth 3).
+  - `record_boards` stores one board per move, starting from the initial board, and replaying the moves reproduces them.
+  - McNemar, paired bootstrap and Holm helpers match hand-computed values.
 
 ### Engine benchmark
 
@@ -152,6 +172,17 @@ All engine numbers come from `results/engine_benchmark.csv`.
 - Files: `results/phase5_games.csv` (one row per game), `results/phase5_move_times.csv.gz` (raw per-move times, no header), `results/phase5_summary.csv`, `results/phase5_checks.csv`.
 - Provenance: the `git_commit` column says `560f369`, but the runner change was not yet committed when the run was made. The code that produced the results is the one in the Phase 5 commit. The search and heuristic code are the same as in `560f369`.
 - Consistency checks (`results/phase5_checks.csv`, 53 rows, all passed): seeds 0-9 of all five bots match `results/phase4_smoke_games.csv` exactly in score, max tile and moves (50 rows), and a rerun of `lookahead-3` on seeds 0, 1 and 2 is identical (3 rows).
+
+### Ablation experiments (Phase 6)
+
+`experiments/phase6_ablation.py` (resumable) and `experiments/phase6_stats.py` (McNemar, bootstrap, Holm).
+- Leave-one-out variants ran at depths 1, 2 and 3 on seeds 0-99. The `full` bots at depths 1-2 were replayed, and depth-3 `full` seeds 20-99 are Phase 5 rows (`n_phase5_rows` = 80 in `results/phase6_summary.csv`).
+- T2: depth 2 `full` against `no-corner` also on seeds 0-499. T3: depths 1 and 2 on seeds 0-99. T4: depth 2, corner weights 0, 2000, 20000 and 200000, seeds 0-499.
+- Outcome runs were 6 parallel processes under `caffeinate -i`. Their timing columns are flagged `timing_comparable = False` and are not used for timing comparison.
+- Timing comes only from a separate sequential run (depth 3, seeds 0-9, 5 variants back to back, quiet machine, 2026-12-11 22:11-22:22; `results/phase6_timing.csv`).
+- Python 3.12.7, `macOS-10.16-x86_64-i386-64bit`.
+- Provenance: the `git_commit` column says `74e8a5c`, but the Phase 6 changes (the `name` parameter, the ablation registry, `record_boards`, the tests and the scripts) were not yet committed. Search and heuristic code are the same as in `74e8a5c`.
+- Checks (`results/phase6_checks.csv`, 325 rows, all passed): all 3,900 expected (bot, seed) pairs are present; the `full` replays (depths 1-2 on seeds 0-99, depth 3 on seeds 0-19) equal `results/phase5_games.csv` in score, max tile and moves; reruns of seeds 0-2 per variant are identical; the sequential timing-run games equal the outcome-run games.
 
 ## Results
 
@@ -301,6 +332,83 @@ Time per move, all moves of the 100 games pooled (ms):
 
 `lookahead-3` costs 16.7x the mean time per move of `lookahead-2` (my division).
 
+### Phase 6: ablation and depth comparison (seeds 0-99)
+
+Source: `results/phase6_summary.csv`. Mean score and number of games out of 100 that reached 2048:
+
+| Variant | d1 score | d1 reach | d2 score | d2 reach | d3 score | d3 reach |
+|---|---|---|---|---|---|---|
+| full | 4671.40 | 0 | 25293.80 | 61 | 46674.88 | 91 |
+| no-empty | 4507.32 | 0 | 25608.76 | 55 | 43267.24 | 84 |
+| no-mono | 4070.48 | 0 | 13494.60 | 11 | 20732.48 | 33 |
+| no-smooth | 3940.08 | 0 | 23632.52 | 46 | 49518.56 | 91 |
+| no-corner | 4643.20 | 0 | 26611.32 | 58 | 52968.76 | 90 |
+
+The 4096 rate at depth 3 is 0.38 (`full`), 0.38 (`no-empty`), 0.0 (`no-mono`), 0.49 (`no-smooth`) and 0.54 (`no-corner`).
+
+Depth-2 to depth-3 gain per variant (my subtraction):
+
+| Variant | Score gain | Reach gain |
+|---|---|---|
+| full | +21381.08 | +30 |
+| no-empty | +17658.48 | +29 |
+| no-mono | +7237.88 | +22 |
+| no-smooth | +25886.04 | +45 |
+| no-corner | +26357.44 | +32 |
+
+Leave-one-out against `full`, paired (`results/phase6_paired.csv`). Score difference is `full` minus variant with the unadjusted paired bootstrap 95% CI; reach is `full` / variant; McNemar p is exact, with the Holm-adjusted p in brackets:
+
+| Depth | Removed | Score diff (CI) | Reach | McNemar p (Holm) |
+|---|---|---|---|---|
+| 1 | empty | +164.08 (-311.0, 629.0) | 0 / 0 | 1.0 (1.0) |
+| 1 | mono | +600.92 (-23.4, 1194.2) | 0 / 0 | 1.0 (1.0) |
+| 1 | smooth | +731.32 (254.2, 1215.9) | 0 / 0 | 1.0 (1.0) |
+| 1 | corner | +28.20 (-97.2, 160.8) | 0 / 0 | 1.0 (1.0) |
+| 2 | empty | -314.96 (-3879.5, 3272.6) | 61 / 55 | 0.488 (1.0) |
+| 2 | mono | +11799.20 (8940.7, 14606.5) | 61 / 11 | 8.14e-13 (8.95e-12) |
+| 2 | smooth | +1661.28 (-1814.1, 5035.5) | 61 / 46 | 0.0357 (0.357) |
+| 2 | corner | -1317.52 (-4515.2, 1887.8) | 61 / 58 | 0.766 (1.0) |
+| 3 | empty | +3407.64 (-1887.2, 8865.8) | 91 / 84 | 0.210 (1.0) |
+| 3 | mono | +25942.40 (21602.4, 30380.9) | 91 / 33 | 2.08e-14 (2.50e-13) |
+| 3 | smooth | -2843.68 (-8365.1, 2673.6) | 91 / 91 | 1.0 (1.0) |
+| 3 | corner | -6293.88 (-12098.9, -574.8) | 91 / 90 | 1.0 (1.0) |
+
+At depth 1 no variant reaches 2048, so McNemar has nothing to compare. Monotonicity is the only term whose removal clearly hurts; no other term has a significant 2048 effect after Holm at any depth.
+
+Corner decision rule (`results/phase6_corner_verdict.csv`):
+
+| Criterion | Result |
+|---|---|
+| Decision agreement >= 99% (5,000 boards) | depth 1: 1.0000 (0 differ); depth 2: 0.9994 (3); depth 3: 0.9982 (9). Met. |
+| McNemar p >= 0.05 | depth 1 p=1; depth 2 p=0.766 (61 vs 58); depth 3 p=1 (91 vs 90); depth 2 on 500 seeds p=1 (293 vs 294). Met. |
+| Paired score CI contains 0 | depth 1 [-97.2, 160.8] yes; depth 2 [-4515.2, 1887.8] yes; depth 2 on 500 seeds [-2129.8, 586.9] yes; depth 3 [-12098.9, -574.8] no. |
+| Verdict | "harmful: no-corner significantly better in at least one test, full in none" |
+
+The verdict comes from one criterion only: at depth 3 (seeds 0-99), `no-corner` is better by 6293.9 points and the paired CI lies entirely below 0. All other criteria held.
+
+T1 (`results/phase6_corner_agreement.csv`): disagreements between `full` and `no-corner` occur only on boards with 6 or more empty cells (depth 2: 3 of 905 such boards; depth 3: 9 of 905). `corner_term` differs between root children on 48.8% of boards (2442 of 5000), and the child chosen by `full` has `corner_term = 1` on 99.6% (4980 of 5000). The 12 disagreement boards are in `results/phase6_corner_disagreements.csv`.
+
+T3 (paired, seeds 0-99, `results/phase6_paired.csv`; A minus B):
+
+| Comparison | Depth | Score diff (CI) | Reach A / B | McNemar p |
+|---|---|---|---|---|
+| only-mono-corner vs only-mono | 1 | -16.00 (-108.0, 77.4) | 0 / 0 | 1.0 |
+| only-mono-corner vs only-mono | 2 | -951.96 (-3251.4, 1265.6) | 35 / 34 | 1.0 |
+| no-mono vs no-mono-corner | 1 | +1253.36 (794.1, 1734.9) | 0 / 0 | 1.0 |
+| no-mono vs no-mono-corner | 2 | +2182.16 (453.0, 4016.4) | 11 / 2 | 0.0225 |
+
+T4 (depth 2, seeds 0-499, `results/phase6_corner_sweep.csv`; reach out of 500): corner weight 0 gives mean score 27189.92 and reach 294, 2000 gives 26443.54 and 293, 20000 gives 26266.54 and 279, 200000 gives 26042.83 and 286. `full` (2000) against 20000: +177.0 (CI -1308.1, 1623.3), McNemar p 0.324; against 200000: +400.7 (CI -1331.8, 2089.7), p 0.688.
+
+Time per move at depth 3, sequential timing run, seeds 0-9 (`results/phase6_timing.csv`):
+
+| Variant | Total moves | Mean ms | Median | p95 | Max | Moves > 100 ms |
+|---|---|---|---|---|---|---|
+| full | 23546 | 6.276 | 5.810 | 13.071 | 61.852 | 0 |
+| no-empty | 21592 | 5.416 | 4.769 | 12.349 | 19.512 | 0 |
+| no-mono | 10059 | 7.936 | 7.922 | 14.171 | 56.319 | 0 |
+| no-smooth | 25625 | 4.985 | 4.416 | 11.208 | 44.440 | 0 |
+| no-corner | 33422 | 5.381 | 4.811 | 11.784 | 45.409 | 0 |
+
 ## Discussion
 
 **Engine speed in Phase 1.** The bitboard engine is about 4x faster than the list reference on `move` (4.13x) and about 3.7x on the other two operations (`results/engine_benchmark.csv`, `phase1-baseline`). This is well below the planning estimate, so whether it is enough for depth-3 expectimax under 100 ms per move has to be measured in Phase 4.
@@ -333,17 +441,28 @@ Time per move, all moves of the 100 games pooled (ms):
 
 **The `lookahead-2` max-time spike (Phase 4 question).** Seeds 0 and 9 replay the same games in Phase 5 (same score, max tile and moves), and their per-game max times are now 0.888 and 0.849 ms, so the Phase 4 spikes (13.992 and 5.2547 ms) did not recur. Over 100 games the overall max is 9.966 ms, in one game (seed 53); all other per-game maxima in `results/phase5_games.csv` are below 1.4 ms. That max is 14.7x the pooled p95 of 0.6788 ms (my division). The spike is rare, not tied to a position (the same game played again was fast), and its size varies. The data does not show its cause, and it was not investigated further. `lookahead-3` shows the same single-game pattern (max 61.349 ms against p95 13.939 ms).
 
+**Monotonicity carries the heuristic (Phase 6).** Removing it cuts 2048 reach from 61 to 11 at depth 2 and from 91 to 33 at depth 3 (Holm p 8.95e-12 and 2.50e-13), and it gives the smallest depth-2 to depth-3 gain (+7237.88 points, my subtraction). No other term shows a significant 2048 effect after Holm. The empty, smoothness and corner terms may still matter for score or the 4096 rate, but these tests do not show it; for example, removing smoothness at depth 2 has raw p = 0.0357, which does not survive Holm (0.357).
+
+**The corner term: verdict and caveats.** As the pre-registered rule is written, the corner term is "harmful", because at depth 3 the paired score CI of `full` minus `no-corner` is [-12098.9, -574.8]. This should not be read as stronger than the data: the CI is unadjusted and one of many comparisons; the larger depth-2 test on 500 seeds shows no difference (-746.4, CI [-2129.8, 586.9], reach 293 vs 294); 2048 reach at depth 3 is 91 vs 90, and the difference lies in score and in the 4096 rate (0.38 against 0.54), which was not tested; depth 3 ran on 100 seeds only. T1 supports the Phase 3 explanation that the term is mostly redundant: the two bots choose the same move on 100% of 5,000 boards at depth 1, 99.94% at depth 2 and 99.82% at depth 3, with disagreements only on boards with 6 or more empty cells. The term does vary between moves (on 48.8% of boards), but the child `full` chooses already has `corner_term = 1` on 99.6% of boards, so monotonicity already puts the largest tile in a corner. T3 shows the term is not useless in itself: with monotonicity on, adding it changes nothing detectable; with monotonicity off, it helps (+2182.16 points and reach 11 vs 2 at depth 2, McNemar p = 0.022). The T4 sweep (2000, 20000, 200000) shows no difference on 500 seeds. Whether dropping the corner term or smoothness improves the score is a Phase 7 question; nothing is adopted in Phase 6.
+
+**Depth in the ablation.** Every variant gains from depth 3: the reach gain from depth 2 to depth 3 is +30 for `full`, +29 for `no-empty`, +22 for `no-mono`, +45 for `no-smooth` and +32 for `no-corner` (my subtraction). At depth 1 removing smoothness lowers the score by 731.32 (CI [254.2, 1215.9], unadjusted); at depth 3 the sign reverses (`no-smooth` higher by 2843.68, CI contains 0).
+
+**Time in the ablation.** In the sequential run, all five depth-3 variants have a mean of 4.985 to 7.936 ms and no move over 100 ms. These means are not a clean per-term cost, because they also depend on game length and board openness (`no-mono` games are short). The parallel outcome runs recorded a few depth-3 moves over 100 ms in `results/phase6_summary.csv` (1 for `no-corner`, 1 for `no-empty`, 2 for `no-mono`, 2 for `no-smooth`), but those runs shared the machine and their timing is not comparable. The `full` mean (6.276 ms on seeds 0-9) is consistent with the Phase 5 pooled mean (6.572 ms on seeds 0-99), though the seed sets differ.
+
 **Open questions.**
-- Which games fail to reach 2048 (39 for `lookahead-2`, 9 for `lookahead-3`), and is it the heuristic weights, the `GAME_OVER_VALUE` scale or the search depth? (Phases 6 and 7.)
+- Which games fail to reach 2048 (39 for `lookahead-2`, 9 for `lookahead-3`), and is it the heuristic weights, the `GAME_OVER_VALUE` scale or the search depth? (Phase 6: removing smoothness or corner gives no significant change in 2048 reach; Phase 7.)
 - What causes the rare single-game time spikes? The raw per-move file `results/phase5_move_times.csv.gz` has the move index but it was not examined.
 - Could `lookahead-4` lift the reach rate and be made affordable, for example with adaptive depth or a faster implementation?
 - The Wilson interval of `lookahead-2` is about 0.19 wide (my subtraction), so comparing tuned variants that differ by a few percent will need more games or paired seeds.
 - Is the timing pool large enough? The 12-15 bucket has only 81 candidate boards, and the pool comes only from `lookahead-2` games.
-- Smoothness (30) and corner (2000) are still untuned guesses, and the heuristic scale interacts with `GAME_OVER_VALUE` (Phase 6 ablation and Phase 7 tuning). Do smoothness and corner help at all? (From Phase 3.)
+- Smoothness (30) and corner (2000) are still untuned guesses, and the heuristic scale interacts with `GAME_OVER_VALUE` (Phase 7 tuning). Phase 6 answered "do smoothness and corner help at all?" in part: at the tested weights, no term other than monotonicity shows a significant 2048 effect.
+- (Phase 7) Does dropping the corner term or smoothness improve the score at depth 3? Test with more seeds, and include the 4096 rate as an outcome.
+- Do the empty (270) and monotonicity (47) weights stay good when the other two weights change?
+- Per-term cost at equal positions was not measured; the Phase 6 timing run covers 10 seeds per variant.
 - Should the engine benchmark include near-terminal boards, so that the `is_game_over` number is not optimistic? (From Phase 2.)
 - Should benchmark runs be isolated from other work by default? (From Phase 2.)
 - The one-time cost of building the row tables at import was not saved to `results/`, so it is not quantified. (From Phase 2.)
 
 ## Conclusion
 
-The project has a bitboard 2048 engine about 4x faster than a list-based reference, a Bot protocol, two baseline bots, a four-term heuristic with per-row lookup tables, the greedy `lookahead-1` and the exact expectimax bots `lookahead-2` and `lookahead-3`. In a 100-game comparison (seeds 0-99, `results/phase5_summary.csv`), `lookahead-3` reaches 2048 in 91 games (Wilson 95% CI 0.838-0.952) with a mean score of 46674.88, and `lookahead-2` in 61 games (0.512-0.700) with 25293.80. `random`, `corner` and `lookahead-1` reach 2048 in none (mean scores 1084.72, 2590.84 and 4671.40). All bots stay under the 100 ms budget: `lookahead-3` averages 6.572 ms per move (p95 13.939, max 61.349), and no move in 500 games took more than 100 ms. `lookahead-4` averaged 130.52 ms over 32 boards in Phase 4 and is not registered. The consistency checks passed (seeds 0-9 match the Phase 4 smoke games, and a `lookahead-3` rerun is identical). Two of the four heuristic weights are untuned guesses, and the 9 `lookahead-3` and 39 `lookahead-2` games that missed 2048 are not yet explained. Phases 6 and 7 (ablation and tuning) address this.
+The project has a bitboard 2048 engine about 4x faster than a list-based reference, a Bot protocol, two baseline bots, a four-term heuristic with per-row lookup tables, the greedy `lookahead-1` and the exact expectimax bots `lookahead-2` and `lookahead-3`. In a 100-game comparison (seeds 0-99, `results/phase5_summary.csv`), `lookahead-3` reaches 2048 in 91 games (Wilson 95% CI 0.838-0.952) with a mean score of 46674.88, and `lookahead-2` in 61 games (0.512-0.700) with 25293.80. `random`, `corner` and `lookahead-1` reach 2048 in none (mean scores 1084.72, 2590.84 and 4671.40). All bots stay under the 100 ms budget: `lookahead-3` averages 6.572 ms per move (p95 13.939, max 61.349), and no move in 500 games took more than 100 ms. `lookahead-4` averaged 130.52 ms over 32 boards in Phase 4 and is not registered. The consistency checks passed (seeds 0-9 match the Phase 4 smoke games, and a `lookahead-3` rerun is identical). A Phase 6 leave-one-out ablation (seeds 0-99, depths 1-3, `results/phase6_paired.csv`) shows that monotonicity is the only heuristic term whose removal clearly lowers 2048 reach (91 to 33 at depth 3, Holm p 2.50e-13). The pre-registered corner rule gives the verdict "harmful", driven by one unadjusted depth-3 score CI (`no-corner` better by 6293.9 points, 2048 reach 91 vs 90). It is not supported by the 500-seed depth-2 test or by the 2048 reach, and the decisions of `full` and `no-corner` agree on at least 99.82% of 5,000 boards. Tuning the weights (Phase 7) is still open.

@@ -19,7 +19,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Done |
 | 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Done |
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Done |
-| 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Not started |
+| 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Done |
 | 7 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
 | 8 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
 
@@ -91,3 +91,27 @@ Representation: 64-bit bitboard, 4 bits per cell holding the tile exponent (0 = 
 - Expected run time: about 30-40 min, almost all of it `lookahead-3`.
 - Lab note `report/notes/phase-5.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 5: 100-game comparison of all bots`.
+
+### Phase 6 – Ablation and depth comparison (approved 2026-12-11)
+
+Starting point (`results/phase5_summary.csv`): `lookahead-1` 0/100 reach 2048, `lookahead-2` 61/100, `lookahead-3` 91/100. Weights: empty 270, monotonicity 47, smoothness 30, corner 2000.
+
+- Leave-one-out ablation: variants `full`, `no-empty`, `no-mono`, `no-smooth`, `no-corner` (weight 0 for the removed term, others unchanged) at depths 1, 2 and 3, seeds 0-99, paired by seed with Phase 5. `full` results come from Phase 5 (checked by replay).
+- Statistics (no new dependencies): paired score difference with a fixed-seed paired bootstrap 95% CI; 2048 reach difference with an exact McNemar test (discordant pairs, `math.comb`); Holm correction over the leave-one-out comparisons. The corner hypothesis is the pre-registered primary test.
+- Corner test (Phase 3 suspicion: the corner term is nearly redundant given monotonicity). H0: at the current weight the corner term does not change decisions or outcomes meaningfully.
+  - T1 mechanism: on a fixed pool of 5,000 boards (sampled with a fixed seed from `full` depth-3 games, seeds 0-19), the rate at which `full` and `no-corner` choose different moves at depths 1, 2 and 3, and the rate at which `corner_term` differs between root children.
+  - T2 outcome: paired `full` vs `no-corner`, depths 1 and 3 on seeds 0-99, depth 2 on seeds 0-499.
+  - T3 overlap with monotonicity (depths 1 and 2, seeds 0-99): `only-mono` vs `only-mono-corner`, and the counter-test `no-mono` vs `no-mono-corner`.
+  - T4 scale (depth 2, seeds 0-499): corner weight in {0, 2000, 20000, 200000}. Interpretation only; no weight is adopted (tuning is Phase 7).
+  - Decision rule, fixed before the data: "ineffective" if decision agreement >= 99% at every depth AND McNemar p >= 0.05 AND the paired score CI contains 0 (reported as "no difference larger than the CI bound", not as equivalence); "useful" if `full` is significantly better; "harmful" if `no-corner` is significantly better.
+- Depth comparison: variant x depth table (2048 rate, score, max tile, ms/move) and the depth-2 -> depth-3 gain per variant.
+- `src/` (coder): `LookaheadBot(..., name=None)`; `registry.py` gets `ABLATION_VARIANTS` (variant -> `Weights`) and names `lookahead-{d}:{variant}` via `make_bot`, `BOT_NAMES` unchanged; `runner.play_game(..., record_boards=False)` storing the board before each move. Search and heuristic code are not touched.
+- `tests/` (tester): ablation names map to the right weights and names; `full` variant plays identically to the plain bot; `record_boards` length and content; McNemar and paired-bootstrap helpers against hand-computed values; all earlier tests pass.
+- `experiments/phase6_ablation.py` (experiment-runner), resumable, all runs under `caffeinate -i`:
+  - Outcome runs: depth-3 variants in 4 parallel processes; their timing columns are flagged as not comparable.
+  - Timing run: separate, sequential, quiet machine, seeds 0-9 per variant at depth 3 (including `full`), measured back to back.
+  - Outputs: `results/phase6_games.csv`, `phase6_summary.csv`, `phase6_paired.csv`, `phase6_corner_agreement.csv`, `phase6_corner_sweep.csv`, `phase6_timing.csv`, `phase6_checks.csv`.
+  - Checks: `full` depths 1-2 seeds 0-99 and depth 3 seeds 0-19 match `results/phase5_games.csv` exactly; 3 seeds per variant rerun give identical results.
+- Expected time: compute about 35-45 min (parallel) plus about 15 min timing run; about 2-2.5 h in total.
+- Lab note `report/notes/phase-6.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 6: heuristic ablation and depth comparison` (no push).

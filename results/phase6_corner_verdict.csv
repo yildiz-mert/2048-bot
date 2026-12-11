@@ -1,0 +1,13 @@
+criterion,ok,detail
+agreement>=99% at depth 1,True,agreement=1.0000 (0/5000 boards disagree)
+agreement>=99% at depth 2,True,agreement=0.9994 (3/5000 boards disagree)
+agreement>=99% at depth 3,True,agreement=0.9982 (9/5000 boards disagree)
+McNemar p>=0.05 [d1:full-vs-no-corner],True,b=0 c=0 p=1 reach A=0 B=0
+McNemar p>=0.05 [d2:full-vs-no-corner],True,b=24 c=21 p=0.766 reach A=61 B=58
+McNemar p>=0.05 [d3:full-vs-no-corner],True,b=7 c=6 p=1 reach A=91 B=90
+McNemar p>=0.05 [d2:full-vs-no-corner@500],True,b=81 c=82 p=1 reach A=293 B=294
+paired score CI contains 0 [d1:full-vs-no-corner],True,"diff=28.2 CI=[-97.2, 160.8]"
+paired score CI contains 0 [d2:full-vs-no-corner],True,"diff=-1317.5 CI=[-4515.2, 1887.8]"
+paired score CI contains 0 [d3:full-vs-no-corner],False,"diff=-6293.9 CI=[-12098.9, -574.8]"
+paired score CI contains 0 [d2:full-vs-no-corner@500],True,"diff=-746.4 CI=[-2129.8, 586.9]"
+VERDICT,False,"harmful: no-corner significantly better in at least one test, full in none"
