@@ -5,7 +5,7 @@
 
 ## Roles
 - The main session (Opus 5.5) is the commander: it plans and delegates, and does not write code in `src/` itself.
-- `coder` is the only agent that edits `src/`.
+- `coder` is the only agent that edits `src/`. It also writes the browser viewer in `viewer/`.
 - `tester` writes tests in `tests/` and runs them after every change to `src/game` or `src/bots`.
 - `experiment-runner` writes scripts in `experiments/` and results in `results/`.
 - `researcher` writes only `research/notes.md`.

@@ -20,8 +20,9 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Done |
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Done |
 | 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Done |
-| 7 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
-| 8 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
+| 7 | Replay viewer: record a bot's game on a seed to JSON; single-file browser player with animations and side-by-side mode | Done |
+| 8 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
+| 9 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
 
 ## Phase details
 
@@ -115,3 +116,20 @@ Starting point (`results/phase5_summary.csv`): `lookahead-1` 0/100 reach 2048, `
 - Expected time: compute about 35-45 min (parallel) plus about 15 min timing run; about 2-2.5 h in total.
 - Lab note `report/notes/phase-6.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 6: heuristic ablation and depth comparison` (no push).
+
+### Phase 7 – Replay viewer (approved 2026-12-11)
+
+- `src/viz/replay.py` (coder): CLI `python -m src.viz.replay --bots <name> [<name> ...] --seed N --out results/replays/<file>.json`. One or more bots play the same seed; all games go into one JSON file. Games are played with `Game(seed)` and `make_bot` in exactly the same order as `play_game`, so scores match `results/phase5_games.csv`. Engine, search and heuristic code are not touched.
+  - Per move: board before the move (16 exponents), direction, tile movements computed in Python (`[from_cell, to_cell, merged]`), spawn cell and value (found by diffing the post-move board from `move` with the board after `step`; exactly one cell), score gain, total score, `choose_move` time in ms.
+  - Metadata: schema version, bot name, seed, final score, max tile, moves, date, git commit; the initial board.
+- `viewer/replay.html` (coder, single file, no external resources): loads the JSON by file picker or drag and drop (works under `file://`).
+  - Look: 4x4 grid, rounded tiles, our own palette (dark slate background, cool-to-warm tile colours by value, not the original game's palette), font size by digit count.
+  - Animation: slide via CSS transforms, merge pop, spawn appear; duration scales with speed, no animation at very high speed.
+  - Header: bot name, seed, score (with floating "+N"), move number / total, max tile, last-move direction, time of that move in ms.
+  - Controls: play/pause, speed (about 1-60 moves/s), step forward/back, start/end, timeline scrubber; keys Space, Left/Right, Home/End. Step back shows the previous board without animation.
+  - Side by side: with two games in the file, both boards advance on a shared move counter; a finished game stays on its last board with a "Game over" overlay; score difference shown.
+- `tests/test_replay.py` (tester): JSON schema and metadata; movements applied to the board before give the post-move board (all four directions, hand-built merge cases); spawn lands on exactly one empty cell with value 2 or 4; replaying the record through the engine reproduces every board; score, moves and max tile equal `play_game` and, for seeds 0-2, `results/phase5_games.csv`; recording twice gives identical JSON apart from times; all earlier tests pass. The HTML is checked by hand in a browser.
+- `results/replays/` (experiment-runner): pick a seed from `results/phase5_games.csv` where `lookahead-2` misses 2048 and `lookahead-3` reaches it; record both side by side. No speed benchmark.
+- CLAUDE.md: `coder` also writes `viewer/`.
+- Lab note `report/notes/phase-7.md` (report-writer); short "Replay viewer" section in `report/report.md`, drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 7: replay recorder and browser viewer` (no push).

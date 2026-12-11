@@ -1,0 +1,5 @@
+file,bot,seed,csv_score,replay_score,csv_moves,replay_moves,csv_max_tile,replay_max_tile,match
+seed1_lookahead-2_vs_lookahead-3.json,lookahead-2,1,17924,17924,1068,1068,1024,1024,True
+seed1_lookahead-2_vs_lookahead-3.json,lookahead-3,1,66812,66812,2987,2987,4096,4096,True
+seed36_lookahead-2_vs_lookahead-3.json,lookahead-2,36,3616,3616,292,292,256,256,True
+seed36_lookahead-2_vs_lookahead-3.json,lookahead-3,36,34796,34796,1829,1829,2048,2048,True

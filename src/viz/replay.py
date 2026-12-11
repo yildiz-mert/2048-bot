@@ -1,0 +1,175 @@
+"""Record full bot games as JSON replays for ``viewer/replay.html``.
+
+Cell numbering matches ``src.game.board``: ``cell = 4 * r + c``, row 0 is the
+UP side and column 0 is the LEFT side. Board values are tile exponents
+(0 empty, 1 = 2, 2 = 4, ...).
+
+CLI::
+
+    python -m src.viz.replay --bots lookahead-2 lookahead-3 --seed 7 \\
+        --out results/replays/seed7.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import subprocess
+import time
+from pathlib import Path
+
+from src.bots.registry import make_bot
+from src.game import Direction, Game, move
+from src.game.board import MAX_EXPONENT
+
+SCHEMA_VERSION = 1
+
+Movement = tuple[int, int, bool]
+
+
+def board_to_cells(board: int) -> list[int]:
+    """Unpack a bitboard into 16 exponents in cell order ``4 * r + c``."""
+    return [(board >> (4 * i)) & 0xF for i in range(16)]
+
+
+def _lines(direction: Direction) -> list[list[int]]:
+    """Return the four lines of cells, each ordered from the side moved toward."""
+    if direction == Direction.LEFT:
+        return [[4 * r + c for c in range(4)] for r in range(4)]
+    if direction == Direction.RIGHT:
+        return [[4 * r + c for c in range(3, -1, -1)] for r in range(4)]
+    if direction == Direction.UP:
+        return [[4 * r + c for r in range(4)] for c in range(4)]
+    return [[4 * r + c for r in range(3, -1, -1)] for c in range(4)]
+
+
+def tile_movements(board: int, direction: Direction) -> list[Movement]:
+    """Return ``(from_cell, to_cell, merged)`` for every tile on ``board``.
+
+    Tiles that stay put appear with ``from == to``. A merge yields two entries
+    (both ``merged=True``) with the same ``to_cell``. Consistent with
+    :func:`src.game.board.move`: merging starts at the side moved toward, each
+    tile merges at most once, and two max-exponent tiles do not merge.
+    """
+    cells = board_to_cells(board)
+    result: list[Movement] = []
+    for line in _lines(direction):
+        tiles = [(cell, cells[cell]) for cell in line if cells[cell]]
+        slot = 0
+        i = 0
+        while i < len(tiles):
+            cell, exp = tiles[i]
+            if (
+                i + 1 < len(tiles)
+                and tiles[i + 1][1] == exp
+                and exp < MAX_EXPONENT
+            ):
+                result.append((cell, line[slot], True))
+                result.append((tiles[i + 1][0], line[slot], True))
+                i += 2
+            else:
+                result.append((cell, line[slot], False))
+                i += 1
+            slot += 1
+    return result
+
+
+def record_game(bot_name: str, seed: int) -> dict:
+    """Play one game and return its replay dict (see module docs for fields).
+
+    Uses ``Game(seed)`` and ``make_bot(bot_name, seed)`` in the same order as
+    ``src.bots.runner.play_game``; only ``choose_move`` is timed.
+    """
+    game = Game(seed)
+    bot = make_bot(bot_name, seed)
+    initial = board_to_cells(game.board)
+    entries: list[dict] = []
+    while not game.done:
+        before = game.board
+        start = time.perf_counter()
+        direction = bot.choose_move(before)
+        ms = (time.perf_counter() - start) * 1000
+        post, _ = move(before, direction)
+        result = game.step(direction)
+        if not result.moved:
+            raise RuntimeError(
+                f"bot {bot_name!r} returned illegal move {direction!r} "
+                f"(seed={seed}, move={len(entries) + 1})"
+            )
+        pre_cells = board_to_cells(post)
+        after_cells = board_to_cells(game.board)
+        diff = [i for i in range(16) if pre_cells[i] != after_cells[i]]
+        if len(diff) != 1 or pre_cells[diff[0]] != 0:
+            raise RuntimeError(f"spawn did not change exactly one empty cell: {diff}")
+        cell = diff[0]
+        entries.append(
+            {
+                "board": board_to_cells(before),
+                "dir": direction.name,
+                "tiles": [list(m) for m in tile_movements(before, direction)],
+                "spawn": [cell, 1 << after_cells[cell]],
+                "gain": result.score_gain,
+                "score": game.score,
+                "ms": round(ms, 3),
+            }
+        )
+    return {
+        "bot": bot_name,
+        "seed": seed,
+        "initial_board": initial,
+        "final_board": board_to_cells(game.board),
+        "final_score": game.score,
+        "max_tile": game.max_tile,
+        "moves": entries,
+    }
+
+
+def _git_commit() -> str | None:
+    """Return the short git hash of HEAD, or None if unavailable."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True, text=True, check=True, timeout=10,
+        )
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def record_replay(bot_names: list[str], seed: int) -> dict:
+    """Record one game per bot on the same seed into a single replay dict.
+
+    Output is deterministic apart from each move's ``ms`` and the top-level
+    ``created`` and ``git_commit`` fields.
+    """
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "seed": seed,
+        "created": datetime.date.today().isoformat(),
+        "git_commit": _git_commit(),
+        "games": [record_game(name, seed) for name in bot_names],
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Command-line entry point: record a replay and write it as JSON."""
+    parser = argparse.ArgumentParser(description="Record a 2048 bot replay.")
+    parser.add_argument("--bots", nargs="+", required=True, help="bot names")
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--out", required=True, help="output JSON path")
+    args = parser.parse_args(argv)
+    replay = record_replay(args.bots, args.seed)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(replay, separators=(",", ":")), encoding="utf-8")
+    for g in replay["games"]:
+        print(
+            f"{g['bot']} seed={g['seed']} score={g['final_score']} "
+            f"max_tile={g['max_tile']} moves={len(g['moves'])}"
+        )
+    print(f"wrote {out} ({out.stat().st_size} bytes)")
+
+
+if __name__ == "__main__":
+    main()

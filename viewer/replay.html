@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2048 Replay Viewer</title>
+<style>
+:root {
+  --bg: #1b2230;
+  --panel: #232c3d;
+  --board: #2c374c;
+  --cell: #34415a;
+  --text: #e6ebf5;
+  --muted: #8d99b3;
+  --accent: #4fc3d9;
+  --gap: 2.5%;
+  --tile: 21.875%;
+  --step: 111.4286%;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body { min-height: 100vh; padding: 16px; }
+h1 { font-size: 18px; margin: 0 0 12px; font-weight: 600; letter-spacing: .02em; }
+#drop { border: 2px dashed #3d4a66; border-radius: 12px; padding: 28px; text-align: center;
+  color: var(--muted); margin-bottom: 16px; transition: border-color .15s, background .15s; }
+#drop.over { border-color: var(--accent); background: rgba(79,195,217,.08); }
+#drop label { color: var(--accent); cursor: pointer; text-decoration: underline; }
+#drop input { display: none; }
+#error { display: none; background: #4a2230; color: #ffc9d3; border-radius: 8px;
+  padding: 10px 14px; margin-bottom: 16px; }
+#meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+#games { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+.card { background: var(--panel); border-radius: 14px; padding: 14px; flex: 1 1 300px;
+  max-width: 460px; min-width: 260px; }
+.title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.bot { font-weight: 700; font-size: 17px; }
+.seed { color: var(--muted); font-size: 13px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.stat { background: var(--board); border-radius: 8px; padding: 6px 8px; position: relative; }
+.stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.stat .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.gain { position: absolute; right: 8px; top: 2px; color: #7be0a0; font-weight: 700;
+  pointer-events: none; animation: floatUp .8s ease-out forwards; }
+@keyframes floatUp { from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-22px); } }
+.boardwrap { position: relative; }
+.board { position: relative; width: 100%; aspect-ratio: 1; background: var(--board);
+  border-radius: 12px; container-type: inline-size; overflow: hidden; }
+.slot, .tile { position: absolute; width: var(--tile); height: var(--tile);
+  left: var(--gap); top: var(--gap); border-radius: 8px; }
+.slot { background: var(--cell); opacity: .55; }
+.tile { display: flex; align-items: center; justify-content: center; font-weight: 800;
+  will-change: transform; user-select: none; }
+.tile.pop { animation: pop .2s ease-out; }
+.tile.spawn { animation: spawn .2s ease-out; }
+@keyframes pop { 0% { scale: 1; } 50% { scale: 1.2; } 100% { scale: 1; } }
+@keyframes spawn { from { scale: .2; opacity: 0; } to { scale: 1; opacity: 1; } }
+.over-layer { position: absolute; inset: 0; background: rgba(20,26,38,.78); border-radius: 12px;
+  display: none; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 4px; }
+.over-layer.show { display: flex; }
+.over-layer .big { font-size: 28px; font-weight: 800; }
+.over-layer .sub { color: var(--muted); font-size: 14px; }
+#diff { text-align: center; margin: 14px 0 4px; font-size: 15px; min-height: 22px;
+  font-variant-numeric: tabular-nums; }
+#controls { margin-top: 16px; background: var(--panel); border-radius: 14px; padding: 12px 16px;
+  max-width: 940px; margin-left: auto; margin-right: auto; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row + .row { margin-top: 10px; }
+button { background: var(--board); color: var(--text); border: 1px solid #435173;
+  border-radius: 8px; padding: 6px 12px; font-size: 15px; cursor: pointer; min-width: 40px; }
+button:hover { background: #3b4863; }
+button.primary { background: var(--accent); color: #0c1a22; border-color: var(--accent); font-weight: 700; min-width: 76px; }
+input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
+.lbl { color: var(--muted); font-size: 13px; min-width: 96px; font-variant-numeric: tabular-nums; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<h1>2048 Replay Viewer</h1>
+
+<div id="drop">
+  Drop a replay <code>.json</code> file here, or
+  <label>choose a file<input id="file" type="file" accept=".json,application/json"></label>
+</div>
+<div id="error"></div>
+<div id="meta"></div>
+<div id="games"></div>
+<div id="diff"></div>
+
+<div id="controls" class="hidden">
+  <div class="row">
+    <button id="bStart" title="Go to start (Home)">&#x23EE;</button>
+    <button id="bBack" title="Step back (Left)">&#x25C0;</button>
+    <button id="bPlay" class="primary" title="Play / pause (Space)">Play</button>
+    <button id="bFwd" title="Step forward (Right)">&#x25B6;</button>
+    <button id="bEnd" title="Go to end (End)">&#x23ED;</button>
+    <span class="lbl" id="posLbl"></span>
+  </div>
+  <div class="row">
+    <span class="lbl">Timeline</span>
+    <input id="timeline" type="range" min="0" max="0" value="0" step="1">
+  </div>
+  <div class="row">
+    <span class="lbl">Speed: <b id="speedLbl">5</b> moves/s</span>
+    <input id="speed" type="range" min="1" max="60" value="5" step="1">
+  </div>
+  <div class="hint">Keys: Space play/pause, Left/Right step, Home/End jump. Above 20 moves/s animation is skipped.</div>
+</div>
+
+<script>
+"use strict";
+
+// ---- palette: cool (small tiles) to warm (large tiles) ----
+const PALETTE = [
+  null,
+  ["#bdeaf3", "#10303a"], // 2
+  ["#7fd4dc", "#0e2f36"], // 4
+  ["#3fb5ae", "#06231f"], // 8
+  ["#2f9bd0", "#ffffff"], // 16
+  ["#3b72d8", "#ffffff"], // 32
+  ["#4c53d6", "#ffffff"], // 64
+  ["#7a4fd8", "#ffffff"], // 128
+  ["#a248cf", "#ffffff"], // 256
+  ["#d6459f", "#ffffff"], // 512
+  ["#ee6a3c", "#ffffff"], // 1024
+  ["#f6b422", "#2b1b00"], // 2048
+  ["#e0309f", "#ffffff"], // 4096
+  ["#b01f84", "#ffffff"], // 8192
+  ["#80166a", "#ffffff"], // 16384
+  ["#520f4d", "#ffffff"], // 32768
+];
+const DIR_ARROW = { UP: "↑", DOWN: "↓", LEFT: "←", RIGHT: "→" };
+const FAST_SPEED = 20; // moves/s above which animation is skipped
+
+// ---- state ----
+let replay = null;     // validated replay object
+let views = [];        // per-game DOM handles
+let total = 0;         // timeline length (longest game)
+let idx = 0;           // shared move index: state = board before move idx+1
+let playing = false;
+let playTimer = null;
+
+const $ = (id) => document.getElementById(id);
+
+// ---- loading and validation ----
+function showError(msg) {
+  const e = $("error");
+  e.textContent = msg;
+  e.style.display = msg ? "block" : "none";
+}
+
+function isBoard(b) {
+  return Array.isArray(b) && b.length === 16 && b.every((x) => Number.isInteger(x) && x >= 0 && x <= 15);
+}
+
+function validate(obj) {
+  if (!obj || typeof obj !== "object") throw new Error("File is not a JSON object.");
+  if (obj.schema_version !== 1) throw new Error("Unsupported schema_version: " + obj.schema_version + " (expected 1).");
+  if (!Array.isArray(obj.games) || obj.games.length === 0) throw new Error("No games found in file.");
+  obj.games.forEach((g, n) => {
+    const where = "Game " + (n + 1) + ": ";
+    if (!isBoard(g.initial_board) || !isBoard(g.final_board)) throw new Error(where + "bad initial_board/final_board.");
+    if (!Array.isArray(g.moves)) throw new Error(where + "moves is not a list.");
+    g.moves.forEach((m, k) => {
+      if (!isBoard(m.board) || !(m.dir in DIR_ARROW) || !Array.isArray(m.tiles) ||
+          !Array.isArray(m.spawn) || typeof m.score !== "number" || typeof m.gain !== "number") {
+        throw new Error(where + "malformed move " + (k + 1) + ".");
+      }
+    });
+  });
+}
+
+function loadText(text, name) {
+  try {
+    const obj = JSON.parse(text);
+    validate(obj);
+    showError("");
+    setup(obj, name);
+  } catch (err) {
+    showError("Could not load " + (name || "file") + ": " + err.message);
+  }
+}
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => loadText(String(reader.result), file.name);
+  reader.onerror = () => showError("Could not read " + file.name + ".");
+  reader.readAsText(file);
+}
+
+// ---- setup ----
+function setup(obj, name) {
+  pause();
+  replay = obj;
+  const games = obj.games.slice(0, 2);
+  total = Math.max(...games.map((g) => g.moves.length));
+  idx = 0;
+  let meta = (name ? name + " | " : "") + "seed " + obj.seed + " | recorded " + (obj.created || "?") +
+    " | commit " + (obj.git_commit || "?");
+  if (obj.games.length > 2) meta += " | showing first 2 of " + obj.games.length + " games";
+  $("meta").textContent = meta;
+
+  const host = $("games");
+  host.innerHTML = "";
+  views = games.map((g) => buildCard(host, g));
+  $("controls").classList.remove("hidden");
+  const tl = $("timeline");
+  tl.max = String(total);
+  tl.value = "0";
+  render(0, false);
+}
+
+function buildCard(host, game) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML =
+    '<div class="title"><span class="bot"></span><span class="seed"></span></div>' +
+    '<div class="stats">' +
+    '<div class="stat score"><div class="k">Score</div><div class="v">0</div></div>' +
+    '<div class="stat"><div class="k">Move</div><div class="v mv"></div></div>' +
+    '<div class="stat"><div class="k">Max tile</div><div class="v mt"></div></div>' +
+    '<div class="stat"><div class="k">Last move</div><div class="v dir"></div></div>' +
+    '<div class="stat"><div class="k">Think time</div><div class="v ms"></div></div>' +
+    '</div>' +
+    '<div class="boardwrap"><div class="board"></div>' +
+    '<div class="over-layer"><div class="big">Game over</div><div class="sub"></div></div></div>';
+  host.appendChild(card);
+  card.querySelector(".bot").textContent = game.bot || "bot";
+  card.querySelector(".seed").textContent = "seed " + (game.seed ?? replay.seed);
+  const board = card.querySelector(".board");
+  for (let c = 0; c < 16; c++) {
+    const s = document.createElement("div");
+    s.className = "slot";
+    place(s, c);
+    board.appendChild(s);
+  }
+  return {
+    game, card, board,
+    scoreBox: card.querySelector(".score"),
+    scoreV: card.querySelector(".score .v"),
+    mv: card.querySelector(".mv"), mt: card.querySelector(".mt"),
+    dir: card.querySelector(".dir"), ms: card.querySelector(".ms"),
+    over: card.querySelector(".over-layer"), overSub: card.querySelector(".over-layer .sub"),
+    layer: [], timers: [],
+  };
+}
+
+// ---- tile drawing ----
+function place(el, cell) {
+  const r = Math.floor(cell / 4), c = cell % 4;
+  el.style.transform = "translate(" + (c * 111.4286) + "%," + (r * 111.4286) + "%)";
+}
+
+function makeTile(exp, cell, cls) {
+  const el = document.createElement("div");
+  el.className = "tile" + (cls ? " " + cls : "");
+  const value = Math.pow(2, exp);
+  const pal = PALETTE[Math.min(exp, PALETTE.length - 1)];
+  el.style.background = pal[0];
+  el.style.color = pal[1];
+  const digits = String(value).length;
+  const size = digits <= 2 ? 9 : digits === 3 ? 7.6 : digits === 4 ? 6.2 : 5;
+  el.style.fontSize = size + "cqw";
+  if (exp === 11) el.style.boxShadow = "0 0 18px 2px rgba(246,180,34,.55)";
+  else if (exp > 11) el.style.boxShadow = "0 0 14px 1px rgba(224,48,159,.45)";
+  el.textContent = String(value);
+  place(el, cell);
+  return el;
+}
+
+function clearTiles(v) {
+  v.timers.forEach(clearTimeout);
+  v.timers = [];
+  v.layer.forEach((el) => el.remove());
+  v.layer = [];
+}
+
+function drawStatic(v, cells, popCells, spawnCell) {
+  clearTiles(v);
+  cells.forEach((exp, cell) => {
+    if (!exp) return;
+    let cls = "";
+    if (cell === spawnCell) cls = "spawn";
+    else if (popCells && popCells.has(cell)) cls = "pop";
+    const el = makeTile(exp, cell, cls);
+    v.board.appendChild(el);
+    v.layer.push(el);
+  });
+}
+
+function drawSlide(v, move, dur) {
+  clearTiles(v);
+  const els = move.tiles.map(([from, to, merged]) => {
+    const el = makeTile(move.board[from], from, "");
+    v.board.appendChild(el);
+    v.layer.push(el);
+    return [el, to];
+  });
+  void v.board.offsetWidth; // commit start positions before transitioning
+  els.forEach(([el, to]) => {
+    el.style.transition = "transform " + dur + "ms ease-in-out";
+    place(el, to);
+  });
+}
+
+// ---- rendering ----
+function stateOf(v, k) {
+  const g = v.game, M = g.moves.length;
+  const kk = Math.min(k, M);
+  return { k: kk, M, cells: kk < M ? g.moves[kk].board : g.final_board, last: kk > 0 ? g.moves[kk - 1] : null };
+}
+
+function render(i, animate) {
+  idx = i;
+  const speed = Number($("speed").value);
+  const fast = speed > FAST_SPEED;
+  const dur = Math.max(40, Math.min(220, 700 / speed));
+  const scores = [];
+  views.forEach((v) => {
+    const st = stateOf(v, i);
+    const g = v.game;
+    const moved = animate && !fast && i >= 1 && i <= st.M; // this game made move i
+    if (moved) {
+      const mv = g.moves[i - 1];
+      drawSlide(v, mv, dur);
+      const pops = new Set(mv.tiles.filter((t) => t[2]).map((t) => t[1]));
+      v.timers.push(setTimeout(() => {
+        drawStatic(v, st.cells, pops, mv.spawn[0]);
+      }, dur));
+    } else {
+      drawStatic(v, st.cells, null, -1);
+    }
+    const score = st.last ? st.last.score : 0;
+    scores.push(score);
+    v.scoreV.textContent = score.toLocaleString();
+    if (animate && i >= 1 && i <= st.M && st.last && st.last.gain > 0 && !fast) {
+      const f = document.createElement("span");
+      f.className = "gain";
+      f.textContent = "+" + st.last.gain;
+      v.scoreBox.appendChild(f);
+      setTimeout(() => f.remove(), 850);
+    }
+    v.mv.textContent = st.k + " / " + st.M;
+    v.mt.textContent = String(Math.pow(2, Math.max(...st.cells)));
+    v.dir.textContent = st.last ? DIR_ARROW[st.last.dir] + " " + st.last.dir.toLowerCase() : "-";
+    v.ms.textContent = st.last && typeof st.last.ms === "number" ? st.last.ms.toFixed(1) + " ms" : "-";
+    const finished = st.k >= st.M;
+    v.over.classList.toggle("show", finished);
+    if (finished) {
+      v.overSub.textContent = "Score " + g.final_score.toLocaleString() + " | max tile " +
+        g.max_tile + " | " + g.moves.length + " moves";
+    }
+  });
+  const d = $("diff");
+  if (views.length === 2) {
+    const diff = scores[0] - scores[1];
+    const [a, b] = views.map((v) => v.game.bot);
+    d.textContent = diff === 0 ? "Scores are tied"
+      : (diff > 0 ? a : b) + " leads by " + Math.abs(diff).toLocaleString();
+  } else {
+    d.textContent = "";
+  }
+  $("timeline").value = String(i);
+  $("posLbl").textContent = "Step " + i + " / " + total;
+}
+
+// ---- playback ----
+function pause() {
+  playing = false;
+  clearTimeout(playTimer);
+  $("bPlay").textContent = "Play";
+}
+
+function schedule() {
+  clearTimeout(playTimer);
+  playTimer = setTimeout(() => {
+    if (!playing) return;
+    if (idx >= total) { pause(); return; }
+    render(idx + 1, true);
+    if (idx >= total) pause(); else schedule();
+  }, 1000 / Number($("speed").value));
+}
+
+function play() {
+  if (!replay) return;
+  if (idx >= total) render(0, false);
+  playing = true;
+  $("bPlay").textContent = "Pause";
+  schedule();
+}
+
+function toggle() { playing ? pause() : play(); }
+function stepFwd() { if (replay && idx < total) render(idx + 1, true); }
+function stepBack() { if (replay && idx > 0) render(idx - 1, false); }
+function goTo(i) { if (replay) render(Math.max(0, Math.min(total, i)), false); }
+
+// ---- events ----
+$("bPlay").onclick = toggle;
+$("bFwd").onclick = () => { pause(); stepFwd(); };
+$("bBack").onclick = () => { pause(); stepBack(); };
+$("bStart").onclick = () => { pause(); goTo(0); };
+$("bEnd").onclick = () => { pause(); goTo(total); };
+$("timeline").oninput = (e) => goTo(Number(e.target.value));
+$("speed").oninput = (e) => { $("speedLbl").textContent = e.target.value; if (playing) schedule(); };
+
+document.addEventListener("keydown", (e) => {
+  if (!replay) return;
+  switch (e.key) {
+    case " ": e.preventDefault(); toggle(); break;
+    case "ArrowRight": e.preventDefault(); pause(); stepFwd(); break;
+    case "ArrowLeft": e.preventDefault(); pause(); stepBack(); break;
+    case "Home": e.preventDefault(); pause(); goTo(0); break;
+    case "End": e.preventDefault(); pause(); goTo(total); break;
+  }
+});
+
+const drop = $("drop");
+$("file").onchange = (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
+["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (e) => {
+  e.preventDefault(); drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach((t) => document.addEventListener(t, (e) => {
+  e.preventDefault(); drop.classList.remove("over");
+}));
+document.addEventListener("drop", (e) => {
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if (f) loadFile(f); else showError("No file was dropped.");
+});
+</script>
+</body>
+</html>

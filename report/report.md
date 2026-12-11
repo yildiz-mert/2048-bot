@@ -105,6 +105,15 @@ Statistics (no new dependencies):
 - The corner hypothesis was pre-registered in `PLAN.md` as the primary test. Decision rule: "ineffective" if decision agreement is at least 99% at every depth AND McNemar p >= 0.05 AND the paired score CI contains 0; "useful" if `full` is significantly better; "harmful" if `no-corner` is significantly better.
 - Corner tests: T1, on 5,000 boards sampled with seed 6 from the `full` depth-3 games of seeds 0-19 (pool of 47,972 boards), how often `full` and `no-corner` choose different moves, and how often `corner_term` differs between root children; T2, paired outcome `full` against `no-corner`; T3, overlap with monotonicity (`only-mono-corner` against `only-mono`, and the counter-test `no-mono` against `no-mono-corner`); T4, a corner weight sweep.
 
+### Replay viewer (Phase 7)
+
+`src/viz/replay.py` records full games as JSON, and `viewer/replay.html` plays them back in a browser. Engine, search and heuristic code are unchanged.
+
+- Recorder: `python -m src.viz.replay --bots <name> [<name> ...] --seed N --out <file>.json`. Each bot plays the same seed with `Game(seed)` and `make_bot(name, seed)` in the same order as `play_game`; all games go into one file.
+- Schema (version 1). Top level: `schema_version`, `seed`, `created`, `git_commit`, `games`. Per game: `bot`, `seed`, `initial_board`, `final_board`, `final_score`, `max_tile`, `moves`. Per move: the board before the move (16 exponents, cell `4 * r + c`), `dir`, `tiles` (`[from_cell, to_cell, merged]`), `spawn` (`[cell, value]`), `gain`, `score`, and `ms` (time of `choose_move` only).
+- Tile movements are computed in Python (`tile_movements`, same merge rules as the engine) so pytest can check them against `move`. The spawn is found by diffing the board after `move` with the board after `game.step`; exactly one empty cell must change. No engine change was needed.
+- Viewer: one HTML file with no external resources. It loads the JSON by file picker or drag and drop (`fetch` does not work under `file://`), animates slides, merges and spawns (skipped above 20 moves/s), and shows bot, seed, score, move number, max tile, last-move direction and that move's think time in ms. Controls: play/pause, speed 1-60 moves/s, step, start/end, scrubber, keys Space, Left/Right, Home/End. Two games in one file advance on a shared move counter; a finished game shows a "Game over" overlay. The tile palette is our own.
+
 ## Experimental Setup
 
 ### Correctness tests
@@ -183,6 +192,10 @@ All engine numbers come from `results/engine_benchmark.csv`.
 - Python 3.12.7, `macOS-10.16-x86_64-i386-64bit`.
 - Provenance: the `git_commit` column says `74e8a5c`, but the Phase 6 changes (the `name` parameter, the ablation registry, `record_boards`, the tests and the scripts) were not yet committed. Search and heuristic code are the same as in `74e8a5c`.
 - Checks (`results/phase6_checks.csv`, 325 rows, all passed): all 3,900 expected (bot, seed) pairs are present; the `full` replays (depths 1-2 on seeds 0-99, depth 3 on seeds 0-19) equal `results/phase5_games.csv` in score, max tile and moves; reruns of seeds 0-2 per variant are identical; the sequential timing-run games equal the outcome-run games.
+
+### Replay checks (Phase 7)
+
+`tests/test_replay.py` adds 50 tests (full suite: 358 passed). They cover tile movements on hand-built and random boards against `move`, the schema, the spawn, replay of the recorded boards through the engine, determinism apart from `ms`, `created` and `git_commit`, agreement with `play_game` and `results/phase5_games.csv`, and the CLI. The HTML viewer has no automated tests. Two example replays (`lookahead-2` against `lookahead-3`, seeds 1 and 36) are in `results/replays/`; no speed benchmark was run.
 
 ## Results
 
@@ -408,6 +421,17 @@ Time per move at depth 3, sequential timing run, seeds 0-9 (`results/phase6_timi
 | no-mono | 10059 | 7.936 | 7.922 | 14.171 | 56.319 | 0 |
 | no-smooth | 25625 | 4.985 | 4.416 | 11.208 | 44.440 | 0 |
 | no-corner | 33422 | 5.381 | 4.811 | 11.784 | 45.409 | 0 |
+
+### Phase 7: example replays
+
+Source: `results/replays/checks.csv` and `results/replays/README.md`.
+
+| File | Size (bytes) | lookahead-2 | lookahead-3 |
+|---|---|---|---|
+| `seed1_lookahead-2_vs_lookahead-3.json` | 1,103,850 | score 17,924, max 1024, 1,068 moves | score 66,812, max 4096, 2,987 moves |
+| `seed36_lookahead-2_vs_lookahead-3.json` | 570,561 | score 3,616, max 256, 292 moves | score 34,796, max 2048, 1,829 moves |
+
+All 4 recorded games match `results/phase5_games.csv` exactly in score, moves and max tile. The `ms` values were recorded on a machine that was not quiet, so they are not benchmark data.
 
 ## Discussion
 
