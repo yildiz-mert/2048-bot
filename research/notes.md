@@ -46,3 +46,33 @@ Tuning advice (my inference): after the first working version, run a coordinate 
 - Empty term with greedy encourages merging greedily; with the mono penalty at rank^4 the penalty for large ranks dominates, which is what drives snake-like structure.
 - Use float or int64 consistently; the table values with 47*10^4 per pair fit int32 but sums may not; use float32/float64 or int64.
 - Precompute row tables for both the row and the reversed row is NOT needed for eval since min(left,right) is symmetric; the same table serves rows and (transposed) columns.
+
+## Phase 4 – Expectimax search notes
+
+Main source: nneonneo, "2048-ai", `2048.cpp` (fetched this session): https://github.com/nneonneo/2048-ai/blob/master/2048.cpp
+Items marked (UNSOURCED) are my own inference or memory, not verified.
+
+1. Transposition table (TT)
+- Key is the packed 64-bit board only. The entry stores `depth` and the heuristic value. It is read and written only while `curdepth < CACHE_DEPTH_LIMIT` (15), and a hit is used only if `entry.depth <= state.curdepth` (the entry was searched at least as deep as now). So the depth is a validity check, not part of the key (nneonneo, 2048.cpp).
+- Our case, exact fixed-depth search (UNSOURCED): the same board can be reached at equal remaining depth through different move orders, so key = (board, remaining depth) is correct and simple; caching only the chance-node value (board after a move, before the spawn) gives most of the benefit, because that is where move orders merge.
+- Scope: nneonneo keeps the table per top-level move search (my recollection that it is cleared per call; UNSOURCED, check `score_toplevel_move`). A persistent table across moves would hit rarely at depth 2-3 and grow without bound in Python (UNSOURCED); per-move dict is the safe choice.
+- Gain: the repo does not quantify it. Expect a modest win at depth 2-3 because few transpositions exist at that depth (UNSOURCED); measure hit rate and time with and without before keeping it, since a Python dict lookup on a 64-bit int costs about as much as a few row-table lookups.
+
+2. Probability pruning (NOT used in Phase 4; record for later)
+- nneonneo: `CPROB_THRESH_BASE = 0.0001`. In `score_tilechoose_node` the search returns the heuristic when `cprob < CPROB_THRESH_BASE` or `curdepth >= depth_limit`. `cprob` is multiplied at each spawn by 1/(empty cells) and by 0.9 (a 2) or 0.1 (a 4). Depth limit is `max(3, count_distinct_tiles(board) - 2)`, i.e. dynamic depth (nneonneo, 2048.cpp).
+- This makes the search approximate: unlikely branches (for example a 4 spawn in a crowded board) are cut and replaced by a static estimate, so the result can differ from exact expectimax and leaves are evaluated at different depths (inference from the code above). Our exact lookahead-N bots must not use it, to keep the depth comparison clean.
+
+3. Dead boards / game-over value
+- nneonneo has no explicit game-over check in scoring: `score_move_node` starts `best = 0.0f` and raises it only for moves that change the board, so a dead board scores 0. Live boards score high because every row adds `SCORE_LOST_PENALTY = 200000` (8 line sums, about 1.6e6 baseline), so 0 is effectively the minimum (nneonneo, 2048.cpp; the "8 lines" arithmetic is mine).
+- GAME_OVER_VALUE = -1e9 is reasonable: it is finite (no inf/nan in averages), far below any evaluate value, and with probability weighting it makes the search minimize death probability first, which matches goal #1 (reach rate). Same idea as nneonneo's floor at 0.
+- Risks (UNSOURCED, my inference): (a) magnitude: if evaluate scale is ever raised toward 1e9, dead boards stop dominating; assert |evaluate| << 1e9. (b) With floats, p*1e9 terms swamp small heuristic differences between non-dying moves when p is tiny but non-zero; this is intended but can make play erratic when all moves carry some death risk. (c) If every move is lost, all values are about equal and the choice is arbitrary; optionally make the value depth-aware (for example -1e9 + remaining depth, so later death is preferred). (d) Use the same constant for "no legal move at the root"; the root must never return an illegal move.
+- Evaluate may be negative here, so never use 0 as the "no value yet" initial best; start from -inf or the first legal move.
+
+4. Pure-Python speed tips (all UNSOURCED, from general CPython practice; benchmark each)
+- Keep the board as one Python int (64-bit) and use 65536-entry list tables for row moves (nneonneo's tables are the model: 65536 entries per table, move tables store the XOR delta `oldrow ^ newrow`, from 2048.cpp). Lists indexed by int are faster than dicts.
+- Extract rows with shifts and `& 0xFFFF`; keep a precomputed transposed-board function using bit tricks rather than loops.
+- Enumerate empty cells with a precomputed per-row table of empty positions, or by scanning nibbles of the board int; avoid creating Board objects inside the search.
+- Bind tables and functions to local variables (or default args) in the hot function, avoid attribute lookups and closures; avoid recursion overhead by unrolling the last ply (depth 1 evaluation inline).
+- Skip illegal moves cheaply: `new == board` means illegal; do this before the chance node.
+- Chance node: average over empty cells with weights 0.9/0.1, using `sum / n_empty`; precompute `0.9/n` and `0.1/n` per n.
+- Check the 100 ms budget at the worst case (crowded and late-game boards have fewer empties, but the early board with many empties is the widest chance node). Depth 3 in pure Python is likely the limit (UNSOURCED estimate); measure.

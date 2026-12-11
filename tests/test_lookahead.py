@@ -1,8 +1,4 @@
-"""Tests for LookaheadBot (Phase 3: depth 1 only).
-
-The depth >= 2 NotImplementedError test is isolated in
-``test_depth_two_or_more_not_implemented_yet``; Phase 4 should replace it.
-"""
+"""Tests for LookaheadBot depth 1 (Phase 3). Depth >= 2 is in test_lookahead_expectimax.py."""
 
 import random
 
@@ -44,13 +40,6 @@ def test_name_and_protocol():
 def test_depth_below_one_raises_value_error(depth):
     with pytest.raises(ValueError):
         LookaheadBot(depth)
-
-
-def test_depth_two_or_more_not_implemented_yet():
-    # Phase 4 implements expectimax: update or remove this test then.
-    for depth in (2, 3, 5):
-        with pytest.raises(NotImplementedError):
-            LookaheadBot(depth)
 
 
 # ---------------- legality ---------------------------------------------------

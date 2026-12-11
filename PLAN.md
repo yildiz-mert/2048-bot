@@ -17,7 +17,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 1 | Game engine: 4x4 board, slide/merge rules, random 2 (90%) / 4 (10%) spawns, score, game-over check, seedable RNG | Done |
 | 2 | Baseline bots: random bot and a simple corner-strategy bot | Done |
 | 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Done |
-| 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Not started |
+| 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Done |
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Not started |
 | 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Not started |
 | 7 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
@@ -65,8 +65,15 @@ Representation: 64-bit bitboard, 4 bits per cell holding the tile exponent (0 = 
 - Lab note `report/notes/phase-3.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 3: heuristic board evaluation and lookahead-1 bot`.
 
-### Phase 4 – Expectimax lookahead bots (outline, to be detailed and approved before the phase starts)
+### Phase 4 – Expectimax lookahead bots (approved 2026-12-11)
 
-- Extend `LookaheadBot` to depth >= 2 with expectimax: max over own moves, average over spawns between own moves, evaluation after the last own move.
-- Register `lookahead-2` and `lookahead-3`. Measure time per move, and register deeper bots (`lookahead-4`, ...) only if their mean time per move stays under 100 ms. Possible speedups (from researcher): transposition table, chance-node pruning by cumulative probability.
-- Each depth is a separate named bot in the registry, so Phase 5 runs all of them side by side with the same seeds.
+- Algorithm (follows the lookahead definition above): max node = own move over legal directions; chance node = every empty cell with equal probability, tile 2 (p = 0.9) or 4 (p = 0.1); leaf = `evaluate(board, weights)` after the last own move, without a spawn. A node after a spawn with no legal move gets `GAME_OVER_VALUE = -1e9`. Root keeps the Phase 3 tie-break order; no score gain is added. `lookahead-1` behaviour is unchanged.
+- Exact search only for `lookahead-2` and `lookahead-3`: no probability pruning. Allowed speedups are those that do not change the result: a transposition table keyed by `(board, depth_left)` and cleared on every `choose_move`, leaf `evaluate` caching within one move, `move` plus `new != board` instead of `legal_moves` at inner nodes, bit tricks for empty cells. Pure Python, no new dependencies.
+- Time budget: mean time per move < 100 ms; p95 and max are reported only. Expected (estimate, to be measured): `lookahead-2` ~1-2 ms, `lookahead-3` ~10-50 ms mean (single opening moves may exceed 100 ms), `lookahead-4` ~0.5-2 s.
+- `lookahead-4` is measured in the timing benchmark only and is NOT registered in this phase.
+- `research/notes.md` (researcher): short sourced section on expectimax transposition tables, probability pruning thresholds and game-over values; reviewed by the commander before coding.
+- `src/bots/lookahead_bot.py` (coder): expectimax `_search` with chance and max nodes, TT (`use_tt: bool = True` for testing), `GAME_OVER_VALUE`; `NotImplementedError` removed. `src/bots/registry.py` (coder): add `lookahead-2`, `lookahead-3`.
+- `tests/` (tester): independent slow reference expectimax (`tests/reference_expectimax.py`, using `reference_board.py`) matched on 300 random boards at depth 2 and 30 at depth 3 (per-root-move values, rel tol 1e-9, same chosen move); hand-built boards (single empty cell gives exactly `0.9·V(2) + 0.1·V(4)`; a trap `lookahead-1` falls into and `lookahead-2` avoids; game-over node gets `GAME_OVER_VALUE`); TT on/off identical on 500 boards; all earlier tests pass; legal moves only over full `lookahead-2` games and a capped `lookahead-3` game; determinism and no TT state across calls; registry names. Suite should stay around a minute; longer tests marked `slow`.
+- `experiments/` (experiment-runner, quiet machine): `lookahead_timing.py` -> `results/lookahead_timing.csv` (depths 1-4 on a fixed, seeded board pool bucketed by empty-cell count; mean, median, p95, max; TT on vs off back to back); `smoke_lookahead.py` -> `results/phase4_smoke_games.csv` and `results/phase4_smoke_summary.csv` (10 games each of `lookahead-2` and `lookahead-3`, seeds 0-9, full max-tile histogram including 64 and 128, ms/move mean, p95, max).
+- Lab note `report/notes/phase-4.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 4: expectimax lookahead-2 and lookahead-3 bots`.

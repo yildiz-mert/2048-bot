@@ -4,12 +4,13 @@
 
 This project builds bots that play 2048 and compares them on a fixed set of measures. In order of priority, these are the rate of reaching the 2048 tile, the average score, the maximum tile, and the time per move, which must stay under 100 ms. Every random choice is seedable, and experiments use fixed, recorded seeds.
 
-So far three phases are finished.
+So far four phases are finished.
 - Phase 1 is a fast 2048 game engine in pure Python.
 - Phase 2 is two baseline bots (a random player and a corner-keeping player), a runner that plays full games and records results, and a faster legality check in the engine.
 - Phase 3 is a heuristic board evaluation with four terms and the first search bot, `lookahead-1`, which looks one own move ahead.
+- Phase 4 is exact expectimax search. It adds `lookahead-2` and `lookahead-3`, which look two and three own moves ahead and average over the random tile spawn.
 
-The baselines and `lookahead-1` give the later expectimax bots (`lookahead-2`, `lookahead-3`, and deeper if they stay under 100 ms per move) something concrete to beat. The only bot results so far come from a 10-game smoke test (see Results). The full experiments with 100 games per bot come in Phase 5.
+The baselines and `lookahead-1` gave the expectimax bots something concrete to beat. The bot results so far come from 10-game smoke tests (see Results). In them, `lookahead-3` reached 2048 in all 10 games and `lookahead-2` in 6 of 10, whereas the other three bots never did. The full experiments with 100 games per bot come in Phase 5.
 
 ## Methods
 
@@ -75,9 +76,17 @@ Starting weights (`DEFAULT_WEIGHTS`):
 
 nneonneo's code has no smoothness or corner term, so those two weights are guesses to be tuned later.
 
-### The `lookahead-1` bot (Phase 3)
+### Lookahead bots (Phases 3 and 4)
 
-`LookaheadBot(depth, weights)` in `src/bots/lookahead_bot.py` is named `lookahead-{depth}`. Only depth 1 is implemented now. For each legal move it evaluates the board after the move, without simulating a tile spawn, and picks the best value. Illegal moves are never evaluated. Ties are broken deterministically in the order DOWN, LEFT, RIGHT, UP. Depth 2 and deeper (expectimax with chance nodes) come in Phase 4. `src/bots/registry.py` provides `make_bot(name, seed)` for `random`, `corner` and `lookahead-1`.
+`LookaheadBot(depth, weights, use_tt=True)` in `src/bots/lookahead_bot.py` is named `lookahead-{depth}`. A depth-d bot looks at d of its own moves. Between two own moves it averages over the tile spawn. After its last own move it evaluates the board with the heuristic, without a further spawn. `lookahead-1` is therefore greedy (Phase 3, behaviour unchanged), and `lookahead-2` and deeper are expectimax (Phase 4).
+
+- **Root.** Every legal move is applied, and its value is the value of the moved board with `depth - 1` own moves left. Ties go to the first direction in DOWN, LEFT, RIGHT, UP.
+- **Chance node** (after an own move, if moves are left). Every empty cell is equally likely and gets a 2 (p = 0.9) or a 4 (p = 0.1). The value is the average over cells.
+- **Max node** (after a spawn). The best value over the moves that change the board. A board with no such move is game over and gets `GAME_OVER_VALUE = -1e9`. This value is finite, far below any `evaluate` result, and makes the search minimise the chance of dying first.
+- **Exact search.** There is no probability pruning and no score gain is added. nneonneo/2048-ai prunes with a probability threshold and a dynamic depth limit. That would make the search approximate and put leaves at different depths, which would blur the depth comparison.
+- **Speedups that do not change results.** A transposition table (one dict per remaining depth, keyed by the board after an own move, storing the chance-node value), a leaf-evaluation cache, and bit operations to find empty cells. The table and cache are created fresh for every move. `use_tt=False` switches them off for testing.
+- **Registry.** `src/bots/registry.py` provides `make_bot(name, seed)` for `random`, `corner`, `lookahead-1`, `lookahead-2` and `lookahead-3`. `lookahead-4` exists as `LookaheadBot(4)` but is not registered. It is only timed in this phase.
+- **Time budget.** The mean time per move must stay below 100 ms. p95 and max are only reported.
 
 ## Experimental Setup
 
@@ -98,6 +107,12 @@ nneonneo's code has no smoothness or corner term, so those two weights are guess
   - A weight of 0 removes its term exactly.
   - `lookahead-1` plays only legal moves, picks the best-evaluated move, is deterministic and follows the tie-break order.
   - The registry names map to the right bots.
+- Expectimax tests (Phase 4), 226 tests in total, all passing (about 16 s including 3 slow tests; counts from `pytest`, not from `results/`):
+  - The bot matches an independent slow reference expectimax (`tests/reference_expectimax.py`) on 300 boards at depth 2 and 30 at depth 3. Per-move values agree to relative tolerance 1e-9 and the chosen move is the same.
+  - Hand-built boards: a single empty cell gives exactly the 0.9 / 0.1 average, and a game-over node gets `GAME_OVER_VALUE`.
+  - A trap board where `lookahead-1` picks RIGHT, after which a spawn can end the game, and `lookahead-2` picks UP, which is safe.
+  - Transposition table on and off give bit-identical values (500 boards at depth 2, 12 at depth 3).
+  - Legal moves only over full `lookahead-2` games and a capped `lookahead-3` game, plus determinism, no state between calls, and registry names.
 
 ### Engine benchmark
 
@@ -117,9 +132,14 @@ All engine numbers come from `results/engine_benchmark.csv`.
 - `results/eval_benchmark.csv`: median of 5 repeats, 2,000 boards per repeat taken from a pool of 3,329 boards (positions before each move in 10 `lookahead-1` games), seed 20240601, Python 3.12.7.
 - `results/phase3_smoke_games.csv` and `results/phase3_smoke_summary.csv`: 10 games each for `random`, `corner` and `lookahead-1`, seeds 0 to 9. This is a smoke test, not the Phase 5 experiment, and 10 games are too few for reach rates or reliable comparisons.
 
+### Timing benchmark and smoke games (Phase 4)
+
+- `results/lookahead_timing.csv`: a pool of boards taken before each move in `lookahead-2` games (seeds 100-109), bucketed by number of empty cells and sampled with seed 12345. Depths 1-3 use 50 boards per bucket (200 in total). Depth 4 uses 8 per bucket (32 in total). Each board is timed once after a warm-up call. TT on and off are timed back to back for depths 2 and 3. The 12-15 bucket has only 81 candidate boards (value from the experiment script output, not stored in the CSV). Python 3.12.7, 2026-12-11, run on top of commit f144502 before the Phase 4 commit.
+- `results/phase4_smoke_games.csv` and `results/phase4_smoke_summary.csv`: 10 games each for the five registered bots, seeds 0-9, with the full max-tile histogram and ms/move mean, p95 and max. This is a smoke test, not the Phase 5 experiment.
+
 ### Bot experiments
 
-Apart from the 10-game smoke test above, bot results come from the full experiments in Phase 5, with 100 games per bot.
+Apart from the 10-game smoke tests above, bot results come from the full experiments in Phase 5, with 100 games per bot.
 
 ## Results
 
@@ -162,7 +182,7 @@ Source: `results/eval_benchmark.csv`, median microseconds per call.
 
 One `lookahead-1` move costs about 15 us, far below the 100 ms budget. The four terms called separately sum to 2.262 us, close to the 2.558 us of one `evaluate` call.
 
-### Bot performance (10-game smoke test, seeds 0 to 9, not the Phase 5 experiment)
+### Phase 3: bot performance (10-game smoke test, seeds 0 to 9, not the Phase 5 experiment)
 
 Source: `results/phase3_smoke_summary.csv`.
 
@@ -179,6 +199,50 @@ Games ending below 256 (source: `results/phase3_smoke_games.csv`, because the su
 
 The `lookahead-1` mean score is 5.09x random and 1.77x corner (ratios of the summary values). Its games last from 167 to 542 moves (`moves` column of the games CSV).
 
+### Phase 4: lookahead timing
+
+Source: `results/lookahead_timing.csv`, mean ms per `choose_move`, TT on, by number of empty cells.
+
+| Depth | 0-3 | 4-7 | 8-11 | 12-15 | All | p95 (all) | Max (all) |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.0209 | 0.0177 | 0.0157 | 0.0138 | 0.0170 | 0.0243 | 0.0496 |
+| 2 | 0.2617 | 0.4551 | 0.6341 | 0.7017 | 0.5132 | 0.7775 | 0.9009 |
+| 3 | 3.310 | 8.363 | 13.161 | 14.314 | 9.787 | 16.383 | 18.015 |
+| 4 (32 boards) | 45.90 | 132.52 | 200.98 | 142.69 | 130.52 | 224.13 | 257.22 |
+
+Effect of the transposition table (mean ms with TT off divided by mean ms with TT on, ratios of CSV values):
+
+| Depth | TT off, all (ms) | TT on, all (ms) | Speedup, all | 0-3 | 4-7 | 8-11 | 12-15 |
+|---|---|---|---|---|---|---|---|
+| 2 | 0.8062 | 0.5132 | 1.57x | 1.17x | 1.43x | 1.59x | 1.80x |
+| 3 | 54.967 | 9.787 | 5.62x | 2.19x | 3.27x | 5.12x | 8.24x |
+
+`lookahead-2` and `lookahead-3` stay far under the 100 ms budget. Without the TT, `lookahead-3` costs 117.98 ms on average in the 12-15 bucket (max 155.36 ms), against 14.31 ms with it. `lookahead-4` has a mean of 130.52 ms over 32 boards, above the budget. This is a small sample (8 boards per bucket). Its 0-3 bucket mean is 45.90 ms.
+
+### Phase 4: bot performance (10-game smoke test, seeds 0 to 9, not the Phase 5 experiment)
+
+Source: `results/phase4_smoke_summary.csv`.
+
+| Bot | Mean score | Median score | Std score | Max score | Mean ms/move | p95 ms/move | Max ms/move |
+|---|---|---|---|---|---|---|---|
+| random | 919.6 | 868.0 | 319.4 | 1500 | 0.0016 | 0.0020 | 0.0182 |
+| corner | 2638.8 | 2772.0 | 1512.4 | 6036 | 0.0015 | 0.0018 | 0.0379 |
+| lookahead-1 | 4678.0 | 4872.0 | 1846.7 | 7708 | 0.0159 | 0.0214 | 0.0962 |
+| lookahead-2 | 24456.8 | 24300.0 | 9868.4 | 38444 | 0.4127 | 0.6987 | 13.9920 |
+| lookahead-3 | 47886.4 | 42296.0 | 18779.4 | 80232 | 6.2029 | 12.9368 | 29.9575 |
+
+Number of games per max tile (same file):
+
+| Bot | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 | Reached 2048 |
+|---|---|---|---|---|---|---|---|---|
+| random | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| corner | 1 | 3 | 5 | 1 | 0 | 0 | 0 | 0 |
+| lookahead-1 | 0 | 2 | 3 | 5 | 0 | 0 | 0 | 0 |
+| lookahead-2 | 0 | 0 | 0 | 0 | 4 | 6 | 0 | 6 |
+| lookahead-3 | 0 | 0 | 0 | 0 | 0 | 7 | 3 | 10 |
+
+The `lookahead-2` mean score is 5.23x `lookahead-1`, and `lookahead-3` is 1.96x `lookahead-2` (ratios of the summary values). The `random`, `corner` and `lookahead-1` rows match the Phase 3 smoke test.
+
 ## Discussion
 
 **Engine speed in Phase 1.** The bitboard engine is about 4x faster than the list reference on `move` (4.13x) and about 3.7x on the other two operations (`results/engine_benchmark.csv`, `phase1-baseline`). This is well below the planning estimate, so whether it is enough for depth-3 expectimax under 100 ms per move has to be measured in Phase 4.
@@ -193,15 +257,26 @@ The `lookahead-1` mean score is 5.09x random and 1.77x corner (ratios of the sum
 
 **Weights are untuned.** Only the empty (270) and monotonicity (47, power 4) weights come from a source (nneonneo/2048-ai). Smoothness (30) and corner (2000) are guesses.
 
+**Expectimax is a large step.** In 10 games `lookahead-2` reaches 2048 in 6 and 1024 in the other 4, and `lookahead-3` reaches 2048 in all 10 (3 of them reach 4096). `lookahead-1` never passed 512. Ten games are too few to estimate reach rates, so Phase 5 has to confirm this with 100 games.
+
+**Costs are below the plan's estimates.** The plan estimated about 1-2 ms for `lookahead-2` and about 10-50 ms for `lookahead-3`. The measured pool means are 0.5132 ms and 9.787 ms (`results/lookahead_timing.csv`), and the in-game means are 0.4127 ms and 6.2029 ms (`results/phase4_smoke_summary.csv`). The transposition table matters more than expected: 1.57x at depth 2 and 5.62x at depth 3, and most for open boards (8.24x for 12-15 empty cells at depth 3). Cost per move rises with the number of empty cells, because there are more chance branches.
+
+**Pool mean against in-game mean.** The in-game mean for `lookahead-3` (6.2029 ms) is lower than the pool mean (9.787 ms). The pool takes the same number of boards from each empty-cell bucket, so open, expensive boards weigh more than they do in real games. This explanation follows from how the pool is built; the in-game bucket distribution was not measured. The pool also holds positions from `lookahead-2` games only, so it is a proxy for the other bots.
+
+**Unexplained spikes.** The `lookahead-2` max time per move is 13.992 ms (seed 0), about 20x its p95 of 0.6987 ms, and seed 9 has 5.255 ms (`results/phase4_smoke_games.csv`). The cause was not investigated. Under the approved rule (mean below 100 ms) these do not affect the budget, but they are not explained.
+
+**`lookahead-4`.** Its mean over 32 boards is 130.52 ms, above the budget, so it is not registered. It is cheaper than the plan's estimate (0.5-2 s), and its 0-3 bucket mean is 45.90 ms. An adaptive depth or a faster implementation might bring it under the budget. This is not shown: the sample is small (8 boards per bucket), the other buckets are above 130 ms, and no such scheme was built.
+
 **Open questions.**
-- Do smoothness and corner help at all, and how should the weights be tuned? The Phase 6 ablation and tuning address this.
-- How much will expectimax add in Phase 4 over `lookahead-1`, especially for the 2048 reach rate?
-- Is a depth of 3 or more affordable? A `lookahead-1` move costs about 15 us, and deeper search multiplies the node count, so this must be measured in Phase 4.
-- The smoke summary CSV has max-tile counts only from 256 up. The Phase 5 summary should carry a full max-tile histogram.
+- What are the 2048 reach rates of `lookahead-2` and `lookahead-3` over 100 games (Phase 5)? Should Phase 5 use the runner's `max_moves` cap? The longest smoke game is 3736 moves.
+- What causes the `lookahead-2` max-time spikes? Do they recur in 100 games?
+- Could `lookahead-4` be made affordable, for example with adaptive depth or a faster implementation?
+- Is the timing pool large enough? The 12-15 bucket has only 81 candidate boards, and the pool comes only from `lookahead-2` games.
+- Smoothness (30) and corner (2000) are still untuned guesses, and the heuristic scale interacts with `GAME_OVER_VALUE` (Phase 6 ablation and Phase 7 tuning). Do smoothness and corner help at all? (From Phase 3.)
 - Should the engine benchmark include near-terminal boards, so that the `is_game_over` number is not optimistic? (From Phase 2.)
 - Should benchmark runs be isolated from other work by default? (From Phase 2.)
 - The one-time cost of building the row tables at import was not saved to `results/`, so it is not quantified. (From Phase 2.)
 
 ## Conclusion
 
-The project now has a bitboard 2048 engine that is about 4x faster than a list-based reference, with legality checks that cost about as much as one move (Phase 2). It also has a Bot protocol, two baseline bots (RandomBot and CornerBot), a runner, and a four-term heuristic evaluation with per-row lookup tables. The first search bot, `lookahead-1`, picks the move whose resulting board has the best heuristic value, at about 15 us per move. In a 10-game smoke test it averaged 4678.0 points, against 2638.8 for the corner bot and 919.6 for the random bot. It is also the most variable, with games ending at 128 and at 512, and no bot reached 1024 or 2048. These numbers come from only 10 games per bot, and two of the four weights are untuned guesses. Phase 4 adds the expectimax bots `lookahead-2` and `lookahead-3`, and the 100-game experiments in Phase 5 will measure the 2048 reach rate properly.
+The project has a bitboard 2048 engine about 4x faster than a list-based reference, a Bot protocol, two baseline bots, a four-term heuristic with per-row lookup tables, the greedy `lookahead-1` and the exact expectimax bots `lookahead-2` and `lookahead-3`. A transposition table cuts the cost of `lookahead-3` by 5.62x on the timing pool, to a mean of 9.787 ms per move (6.2029 ms in the smoke games), well under the 100 ms budget. `lookahead-4` averages 130.52 ms over 32 boards and is not registered. In 10-game smoke tests (seeds 0-9) the mean scores were 4678.0 for `lookahead-1`, 24456.8 for `lookahead-2` and 47886.4 for `lookahead-3`. `lookahead-2` reached 2048 in 6 games and `lookahead-3` in all 10, while `random`, `corner` and `lookahead-1` never did. These numbers come from only 10 games per bot, and two of the four heuristic weights are untuned guesses. The 100-game experiments in Phase 5 will measure the 2048 reach rate properly.
