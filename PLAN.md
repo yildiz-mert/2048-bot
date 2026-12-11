@@ -18,7 +18,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 2 | Baseline bots: random bot and a simple corner-strategy bot | Done |
 | 3 | Heuristic evaluation: empty tiles, monotonicity, smoothness, max tile in corner; `lookahead-1` bot | Done |
 | 4 | Expectimax lookahead bots `lookahead-2`, `lookahead-3`, and deeper if under the 100 ms budget | Done |
-| 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Not started |
+| 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Done |
 | 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Not started |
 | 7 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
 | 8 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
@@ -77,3 +77,17 @@ Representation: 64-bit bitboard, 4 bits per cell holding the tile exponent (0 = 
 - `experiments/` (experiment-runner, quiet machine): `lookahead_timing.py` -> `results/lookahead_timing.csv` (depths 1-4 on a fixed, seeded board pool bucketed by empty-cell count; mean, median, p95, max; TT on vs off back to back); `smoke_lookahead.py` -> `results/phase4_smoke_games.csv` and `results/phase4_smoke_summary.csv` (10 games each of `lookahead-2` and `lookahead-3`, seeds 0-9, full max-tile histogram including 64 and 128, ms/move mean, p95, max).
 - Lab note `report/notes/phase-4.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 4: expectimax lookahead-2 and lookahead-3 bots`.
+
+### Phase 5 – 100-game comparison (approved 2026-12-11)
+
+- Bots: `random`, `corner`, `lookahead-1`, `lookahead-2`, `lookahead-3`. `lookahead-4` is not included (130.5 ms mean in Phase 4, above the budget).
+- `src/bots/runner.py` (coder): `play_game(..., record_times: bool = False)`; when on, `GameRecord.move_times_ms` holds every per-move time. New field `GameRecord.first_move_to_tile` with the move number at which 512, 1024 and 2048 were first reached (`None` if never). New fields have defaults; default behaviour is unchanged; search and heuristic code are not touched.
+- `tests/` (tester): `move_times_ms` length equals `moves` and its sum matches `total_time_s`; `first_move_to_tile` correct on a hand-built short game, monotone (512 <= 1024 <= 2048), `None` when not reached; `record_times=False` gives the same results as before; all earlier tests pass.
+- `experiments/phase5_compare.py` (experiment-runner): seeds 0-99 for every bot (`random` bot seed = game seed); one process, sequential, on a quiet machine with no other agent running, under `caffeinate -i`; resumable (one row appended per finished game, finished (bot, seed) pairs are skipped).
+  - `results/phase5_games.csv`: per game bot, seed, score, max tile, moves, ms/move mean, median, p95, max, number of moves over 100 ms, move at which 512/1024/2048 were reached, date, Python version, git commit.
+  - `results/phase5_summary.csv`: per bot mean and median score, std, 95% bootstrap CI of the mean (fixed seed); 2048 reach rate with Wilson 95% CI; 1024 and 4096 rates; full max-tile histogram; ms/move over all moves (mean, median, p95, max); moves over 100 ms; median move at which 2048 was reached.
+  - Consistency checks: seeds 0-9 must match `results/phase4_smoke_games.csv` scores exactly; 3 `lookahead-3` seeds rerun give identical results.
+  - The `lookahead-2` max-time spike from Phase 4 is reported (outliers logged), not investigated.
+- Expected run time: about 30-40 min, almost all of it `lookahead-3`.
+- Lab note `report/notes/phase-5.md` (report-writer); `report/report.md` update drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 5: 100-game comparison of all bots`.
