@@ -76,6 +76,24 @@ input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
 .lbl { color: var(--muted); font-size: 13px; min-width: 96px; font-variant-numeric: tabular-nums; }
 .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
 .hidden { display: none !important; }
+#live { background: var(--panel); border-radius: 14px; padding: 12px 16px; margin-bottom: 16px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 10px; align-items: center; }
+button.tab { background: transparent; border-color: transparent; color: var(--muted); }
+button.tab.active { background: var(--board); color: var(--text); border-color: #435173; }
+#thinking { margin-left: auto; color: var(--accent); font-size: 13px; }
+#live select, #live input[type=number] { background: var(--board); color: var(--text);
+  border: 1px solid #435173; border-radius: 8px; padding: 5px 8px; font-size: 14px; }
+#live input[type=number] { width: 120px; }
+#live label.chk { color: var(--muted); font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+#liveBots .row, #liveHuman .row { margin-top: 0; }
+#humanStatus { text-align: center; margin: 12px 0 0; font-size: 15px; min-height: 22px;
+  font-variant-numeric: tabular-nums; color: var(--text); }
+.advice { position: absolute; top: 8px; right: 8px; z-index: 5; background: rgba(20,26,38,.82);
+  color: var(--accent); border: 1px solid #435173; border-radius: 10px; padding: 4px 10px;
+  font-size: 15px; font-weight: 700; pointer-events: none; }
+.board.shake { animation: shake .3s linear; }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
 </style>
 </head>
 <body>
@@ -85,10 +103,40 @@ input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
   Drop a replay <code>.json</code> file here, or
   <label>choose a file<input id="file" type="file" accept=".json,application/json"></label>
 </div>
+<div id="live" class="hidden">
+  <div class="tabs">
+    <button id="tBots" class="tab active">Bots</button>
+    <button id="tHuman" class="tab">Play yourself</button>
+    <span id="thinking" class="hidden">thinking&hellip;</span>
+  </div>
+  <div id="liveBots">
+    <div class="row">
+      <select id="selA" title="Bot A"></select>
+      <select id="selB" title="Bot B (optional)"></select>
+      <input id="seedBots" type="number" min="0" max="4294967295" value="0" disabled title="Seed">
+      <label class="chk"><input id="rndBots" type="checkbox" checked> Random seed</label>
+      <button id="bStartLive" class="primary">Start</button>
+      <button id="bDlBots" class="hidden">Download JSON</button>
+    </div>
+  </div>
+  <div id="liveHuman" class="hidden">
+    <div class="row">
+      <span class="lbl" style="min-width:0">Advisor</span>
+      <select id="selAdv" title="Advisor bot"></select>
+      <input id="seedHuman" type="number" min="0" max="4294967295" value="0" disabled title="Seed">
+      <label class="chk"><input id="rndHuman" type="checkbox" checked> Random seed</label>
+      <label class="chk"><input id="sugg" type="checkbox" checked> Show suggestion</label>
+      <button id="bStartHuman" class="primary">New game</button>
+      <button id="bDlHuman" class="hidden">Download JSON</button>
+    </div>
+    <div class="hint">Move with the arrow keys or WASD.</div>
+  </div>
+</div>
 <div id="error"></div>
 <div id="meta"></div>
 <div id="games"></div>
 <div id="diff"></div>
+<div id="humanStatus"></div>
 
 <div id="controls" class="hidden">
   <div class="row">
@@ -142,6 +190,10 @@ let total = 0;         // timeline length (longest game)
 let idx = 0;           // shared move index: state = board before move idx+1
 let playing = false;
 let playTimer = null;
+let mode = "file";     // "file" | "bots" (live) | "human"
+let live = null;       // live bots session: {id, allDone, fetching}
+let human = null;      // human session state
+let pending = 0;       // in-flight API requests
 
 const $ = (id) => document.getElementById(id);
 
@@ -178,6 +230,8 @@ function loadText(text, name) {
     const obj = JSON.parse(text);
     validate(obj);
     showError("");
+    leaveLive();
+    mode = "file";
     setup(obj, name);
   } catch (err) {
     showError("Could not load " + (name || "file") + ": " + err.message);
@@ -224,6 +278,7 @@ function buildCard(host, game) {
     '<div class="stat"><div class="k">Max tile</div><div class="v mt"></div></div>' +
     '<div class="stat"><div class="k">Last move</div><div class="v dir"></div></div>' +
     '<div class="stat"><div class="k">Think time</div><div class="v ms"></div></div>' +
+    '<div class="stat"><div class="k">Total think</div><div class="v tms"></div></div>' +
     '</div>' +
     '<div class="boardwrap"><div class="board"></div>' +
     '<div class="over-layer"><div class="big">Game over</div><div class="sub"></div></div></div>';
@@ -242,7 +297,7 @@ function buildCard(host, game) {
     scoreBox: card.querySelector(".score"),
     scoreV: card.querySelector(".score .v"),
     mv: card.querySelector(".mv"), mt: card.querySelector(".mt"),
-    dir: card.querySelector(".dir"), ms: card.querySelector(".ms"),
+    dir: card.querySelector(".dir"), ms: card.querySelector(".ms"), tms: card.querySelector(".tms"),
     over: card.querySelector(".over-layer"), overSub: card.querySelector(".over-layer .sub"),
     layer: [], timers: [],
   };
@@ -343,11 +398,12 @@ function render(i, animate) {
       v.scoreBox.appendChild(f);
       setTimeout(() => f.remove(), 850);
     }
-    v.mv.textContent = st.k + " / " + st.M;
+    v.mv.textContent = st.k + " / " + st.M + (g.complete === false ? "+" : "");
     v.mt.textContent = String(Math.pow(2, Math.max(...st.cells)));
     v.dir.textContent = st.last ? DIR_ARROW[st.last.dir] + " " + st.last.dir.toLowerCase() : "-";
     v.ms.textContent = st.last && typeof st.last.ms === "number" ? st.last.ms.toFixed(1) + " ms" : "-";
-    const finished = st.k >= st.M;
+    v.tms.textContent = fmtMs(cumMs(g, st.k));
+    const finished = st.k >= st.M && g.complete !== false;
     v.over.classList.toggle("show", finished);
     if (finished) {
       v.overSub.textContent = "Score " + g.final_score.toLocaleString() + " | max tile " +
@@ -364,7 +420,25 @@ function render(i, animate) {
     d.textContent = "";
   }
   $("timeline").value = String(i);
-  $("posLbl").textContent = "Step " + i + " / " + total;
+  updatePos();
+}
+
+function updatePos() {
+  const open = live && !live.allDone ? "+" : "";
+  $("posLbl").textContent = "Step " + idx + " / " + total + open;
+}
+
+function fmtMs(ms) {
+  return ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms.toFixed(1) + " ms";
+}
+
+// Cumulative think time over the first k moves (prefix sums cached per game).
+function cumMs(g, k) {
+  const c = g._cum || (g._cum = [0]);
+  while (c.length <= k && c.length <= g.moves.length) {
+    c.push(c[c.length - 1] + (g.moves[c.length - 1].ms || 0));
+  }
+  return c[Math.min(k, c.length - 1)];
 }
 
 // ---- playback ----
@@ -376,24 +450,38 @@ function pause() {
 
 function schedule() {
   clearTimeout(playTimer);
-  playTimer = setTimeout(() => {
+  playTimer = setTimeout(tick, 1000 / Number($("speed").value));
+}
+
+function liveOpen() { return live !== null && !live.allDone; }
+
+async function tick() {
+  if (!playing) return;
+  if (idx >= total && liveOpen()) {
+    await fetchMore();
     if (!playing) return;
-    if (idx >= total) { pause(); return; }
-    render(idx + 1, true);
-    if (idx >= total) pause(); else schedule();
-  }, 1000 / Number($("speed").value));
+  }
+  if (idx >= total) { pause(); return; }
+  // Keep a small buffer of moves ahead of the playhead in live mode.
+  if (liveOpen() && total - idx <= batchSize()) fetchMore();
+  render(idx + 1, true);
+  if (idx >= total && !liveOpen()) pause(); else schedule();
 }
 
 function play() {
   if (!replay) return;
-  if (idx >= total) render(0, false);
+  if (idx >= total && !liveOpen()) render(0, false);
   playing = true;
   $("bPlay").textContent = "Pause";
   schedule();
 }
 
 function toggle() { playing ? pause() : play(); }
-function stepFwd() { if (replay && idx < total) render(idx + 1, true); }
+async function stepFwd() {
+  if (!replay) return;
+  if (idx >= total && liveOpen()) await fetchMore(1);
+  if (idx < total) render(idx + 1, true);
+}
 function stepBack() { if (replay && idx > 0) render(idx - 1, false); }
 function goTo(i) { if (replay) render(Math.max(0, Math.min(total, i)), false); }
 
@@ -407,6 +495,9 @@ $("timeline").oninput = (e) => goTo(Number(e.target.value));
 $("speed").oninput = (e) => { $("speedLbl").textContent = e.target.value; if (playing) schedule(); };
 
 document.addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (t && (t.tagName === "SELECT" || (t.tagName === "INPUT" && t.type === "number"))) return;
+  if (mode === "human") { humanKey(e); return; }
   if (!replay) return;
   switch (e.key) {
     case " ": e.preventDefault(); toggle(); break;
@@ -429,6 +520,291 @@ document.addEventListener("drop", (e) => {
   const f = e.dataTransfer && e.dataTransfer.files[0];
   if (f) loadFile(f); else showError("No file was dropped.");
 });
+
+// ---- live mode (only when served over http by src.viz.live) ----
+async function api(path, body) {
+  const timer = setTimeout(() => $("thinking").classList.remove("hidden"), 150);
+  pending++;
+  try {
+    const opts = body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    };
+    const r = await fetch(path, opts);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
+    return data;
+  } finally {
+    clearTimeout(timer);
+    if (--pending === 0) $("thinking").classList.add("hidden");
+  }
+}
+
+function batchSize() {
+  const speed = Number($("speed").value);
+  return speed <= 5 ? 1 : Math.min(50, Math.ceil(speed / 5));
+}
+
+// Forget any live or human session and clear the board area.
+function leaveLive() {
+  pause();
+  live = null;
+  human = null;
+  $("humanStatus").textContent = "";
+  $("bDlBots").classList.add("hidden");
+  $("bDlHuman").classList.add("hidden");
+}
+
+function clearBoards() {
+  views.forEach(clearTiles);
+  $("games").innerHTML = "";
+  views = [];
+  replay = null;
+  total = 0;
+  idx = 0;
+  $("meta").textContent = "";
+  $("diff").textContent = "";
+  $("controls").classList.add("hidden");
+}
+
+function readSeed(randomBox, input) {
+  if (randomBox.checked) return null;
+  const n = Number(input.value);
+  if (!Number.isInteger(n) || n < 0 || n > 4294967295) throw new Error("Seed must be an integer in 0..4294967295.");
+  return n;
+}
+
+async function startLive() {
+  let seed;
+  try { seed = readSeed($("rndBots"), $("seedBots")); } catch (err) { showError(err.message); return; }
+  const bots = [$("selA").value];
+  if ($("selB").value) bots.push($("selB").value);
+  leaveLive();
+  clearBoards();
+  let r;
+  try { r = await api("/api/games", { bots, seed }); } catch (err) { showError(err.message); return; }
+  showError("");
+  mode = "bots";
+  live = { id: r.id, allDone: false, fetching: null };
+  $("seedBots").value = String(r.seed);
+  const obj = {
+    schema_version: 1, seed: r.seed, created: "live", git_commit: null,
+    games: r.games.map((g) => ({
+      bot: g.bot, seed: r.seed, initial_board: g.initial_board, final_board: g.initial_board,
+      final_score: 0, max_tile: 0, moves: [], complete: false,
+    })),
+  };
+  setup(obj, null);
+  $("meta").textContent = "Live game | seed " + r.seed + " (untick Random seed and enter it to reproduce)";
+  $("bDlBots").classList.remove("hidden");
+  updatePos();
+}
+
+function fetchMore(n) {
+  const l = live;
+  if (!l || l.allDone) return Promise.resolve();
+  if (l.fetching) return l.fetching;
+  l.fetching = api("/api/games/" + l.id + "/step", { n: n || batchSize() })
+    .then((r) => { if (l === live) applySteps(r); })
+    .catch((err) => { if (l === live) { pause(); showError(err.message); } })
+    .finally(() => { l.fetching = null; });
+  return l.fetching;
+}
+
+function applySteps(r) {
+  r.steps.forEach((row) => row.forEach((e, i) => { if (e) views[i].game.moves.push(e); }));
+  r.state.forEach((st, i) => {
+    const g = views[i].game;
+    g.final_board = st.final_board;
+    g.final_score = st.final_score;
+    g.max_tile = st.max_tile;
+    g.complete = r.done[i];
+  });
+  live.allDone = r.done.every(Boolean);
+  total = Math.max(...views.map((v) => v.game.moves.length));
+  $("timeline").max = String(total);
+  updatePos();
+}
+
+async function download(path, name) {
+  try {
+    const data = await api(path);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) { showError(err.message); }
+}
+
+// ---- human mode ----
+const KEY_DIR = {
+  ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT",
+  w: "UP", s: "DOWN", a: "LEFT", d: "RIGHT", W: "UP", S: "DOWN", A: "LEFT", D: "RIGHT",
+};
+
+function humanKey(e) {
+  const d = KEY_DIR[e.key];
+  if (!d || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  humanMove(d);
+}
+
+async function startHuman() {
+  let seed;
+  try { seed = readSeed($("rndHuman"), $("seedHuman")); } catch (err) { showError(err.message); return; }
+  leaveLive();
+  clearBoards();
+  let r;
+  try { r = await api("/api/human", { seed, advisor: $("selAdv").value }); } catch (err) { showError(err.message); return; }
+  showError("");
+  mode = "human";
+  $("seedHuman").value = String(r.seed);
+  const game = { bot: "You", seed: r.seed, moves: [] };
+  const view = buildCard($("games"), game);
+  view.mv.textContent = "0";
+  view.dir.textContent = "-";
+  view.ms.textContent = "-";
+  view.tms.textContent = "-";
+  const badge = document.createElement("div");
+  badge.className = "advice hidden";
+  view.card.querySelector(".boardwrap").appendChild(badge);
+  human = {
+    id: r.id, seed: r.seed, advisor: r.advisor, view, badge, cells: r.initial_board,
+    score: 0, moves: 0, over: false, busy: false,
+  };
+  $("meta").textContent = "Playing yourself | seed " + r.seed + " | advisor " + r.advisor;
+  $("bDlHuman").classList.remove("hidden");
+  drawStatic(view, r.initial_board, null, -1);
+  view.scoreV.textContent = "0";
+  view.mt.textContent = String(Math.pow(2, Math.max(...r.initial_board)));
+  $("humanStatus").textContent = "Your move.";
+  if ($("sugg").checked) refreshHint(human);
+}
+
+// Board after a recorded move: slide/merge the tiles, then add the spawn.
+function boardAfter(entry) {
+  const out = new Array(16).fill(0);
+  entry.tiles.forEach(([from, to, merged]) => {
+    out[to] = merged ? entry.board[from] + 1 : entry.board[from];
+  });
+  out[entry.spawn[0]] = Math.round(Math.log2(entry.spawn[1]));
+  return out;
+}
+
+function shake(v) {
+  v.board.classList.remove("shake");
+  void v.board.offsetWidth;
+  v.board.classList.add("shake");
+  v.board.addEventListener("animationend", () => v.board.classList.remove("shake"), { once: true });
+}
+
+async function refreshHint(h) {
+  try {
+    const r = await api("/api/human/" + h.id + "/hint");
+    if (h !== human || h.over || !$("sugg").checked) return;
+    if (!r.dir) { h.badge.classList.add("hidden"); return; }
+    h.badge.textContent = "Suggestion " + DIR_ARROW[r.dir];
+    h.badge.classList.remove("hidden");
+  } catch (err) { if (h === human) showError(err.message); }
+}
+
+async function humanMove(dir) {
+  const h = human;
+  if (!h || h.busy || h.over) return;
+  h.busy = true;
+  try {
+    const r = await api("/api/human/" + h.id + "/move", { dir });
+    if (h !== human) return;
+    if (!r.moved) { shake(h.view); return; }
+    h.badge.classList.add("hidden");
+    const e = r.entry, v = h.view;
+    const after = boardAfter(e);
+    const pops = new Set(e.tiles.filter((t) => t[2]).map((t) => t[1]));
+    const dur = 130;
+    drawSlide(v, e, dur);
+    v.timers.push(setTimeout(() => drawStatic(v, after, pops, e.spawn[0]), dur));
+    h.cells = after;
+    h.moves++;
+    v.scoreV.textContent = e.score.toLocaleString();
+    if (e.gain > 0) {
+      const f = document.createElement("span");
+      f.className = "gain";
+      f.textContent = "+" + e.gain;
+      v.scoreBox.appendChild(f);
+      setTimeout(() => f.remove(), 850);
+    }
+    v.mv.textContent = String(h.moves);
+    v.mt.textContent = String(Math.pow(2, Math.max(...after)));
+    v.dir.textContent = DIR_ARROW[e.dir] + " " + e.dir.toLowerCase();
+    const a = r.agreement;
+    const pct = a.total ? Math.round(100 * a.agree / a.total) : 0;
+    $("humanStatus").textContent = "Bot would have played " + DIR_ARROW[r.advice] + " " + r.advice.toLowerCase() +
+      (r.agree ? " (you agreed)" : " (you chose " + e.dir.toLowerCase() + ")") +
+      " | agreement " + a.agree + "/" + a.total + " (" + pct + "%)";
+    if (r.done) {
+      h.over = true;
+      v.over.classList.add("show");
+      v.overSub.textContent = "Score " + e.score.toLocaleString() + " | max tile " +
+        Math.pow(2, Math.max(...after)) + " | " + h.moves + " moves";
+    } else if ($("sugg").checked) {
+      await refreshHint(h);
+    }
+  } catch (err) {
+    if (h === human) showError(err.message);
+  } finally {
+    h.busy = false;
+  }
+}
+
+// ---- panel wiring ----
+function setTab(which) {
+  const isHuman = which === "human";
+  $("tBots").classList.toggle("active", !isHuman);
+  $("tHuman").classList.toggle("active", isHuman);
+  $("liveBots").classList.toggle("hidden", isHuman);
+  $("liveHuman").classList.toggle("hidden", !isHuman);
+  if ((mode === "human") !== isHuman && mode !== "file") { leaveLive(); clearBoards(); mode = "file"; }
+}
+
+function fillSelect(sel, names, chosen, withNone) {
+  sel.innerHTML = "";
+  if (withNone) sel.add(new Option("none (single bot)", ""));
+  names.forEach((n) => sel.add(new Option(n, n)));
+  sel.value = chosen;
+}
+
+async function initLive() {
+  if (!location.protocol.startsWith("http")) return;
+  let info;
+  try { info = await api("/api/bots"); } catch (err) { return; }
+  const def = info.default || [];
+  fillSelect($("selA"), info.bots, def[0] || info.bots[0], false);
+  fillSelect($("selB"), info.bots, def[1] || "", true);
+  fillSelect($("selAdv"), info.bots, info.bots.includes("lookahead-3") ? "lookahead-3" : info.bots[0], false);
+  $("live").classList.remove("hidden");
+  $("tBots").onclick = () => setTab("bots");
+  $("tHuman").onclick = () => setTab("human");
+  $("rndBots").onchange = (e) => { $("seedBots").disabled = e.target.checked; };
+  $("rndHuman").onchange = (e) => { $("seedHuman").disabled = e.target.checked; };
+  $("bStartLive").onclick = startLive;
+  $("bStartHuman").onclick = startHuman;
+  $("sugg").onchange = () => {
+    if (!human) return;
+    if ($("sugg").checked) refreshHint(human); else human.badge.classList.add("hidden");
+  };
+  $("bDlBots").onclick = () => {
+    if (!live) return;
+    const names = views.map((v) => v.game.bot).join("-vs-");
+    download("/api/games/" + live.id + "/replay", "replay-" + names + "-seed" + replay.seed + ".json");
+  };
+  $("bDlHuman").onclick = () => {
+    if (human) download("/api/human/" + human.id + "/replay", "human-seed" + human.seed + ".json");
+  };
+}
+initLive();
 </script>
 </body>
 </html>

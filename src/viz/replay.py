@@ -75,54 +75,91 @@ def tile_movements(board: int, direction: Direction) -> list[Movement]:
     return result
 
 
-def record_game(bot_name: str, seed: int) -> dict:
-    """Play one game and return its replay dict (see module docs for fields).
+def apply_move(game: Game, direction: Direction, ms: float) -> dict | None:
+    """Play ``direction`` on ``game`` and return the move entry for the replay.
+
+    Returns ``None`` (and leaves the game untouched) when the move is illegal.
+    Raises ``RuntimeError`` if the spawn did not fill exactly one empty cell.
+    """
+    before = game.board
+    post, _ = move(before, direction)
+    result = game.step(direction)
+    if not result.moved:
+        return None
+    pre_cells = board_to_cells(post)
+    after_cells = board_to_cells(game.board)
+    diff = [i for i in range(16) if pre_cells[i] != after_cells[i]]
+    if len(diff) != 1 or pre_cells[diff[0]] != 0:
+        raise RuntimeError(f"spawn did not change exactly one empty cell: {diff}")
+    cell = diff[0]
+    return {
+        "board": board_to_cells(before),
+        "dir": direction.name,
+        "tiles": [list(m) for m in tile_movements(before, direction)],
+        "spawn": [cell, 1 << after_cells[cell]],
+        "gain": result.score_gain,
+        "score": game.score,
+        "ms": round(ms, 3),
+    }
+
+
+class GameStepper:
+    """Plays one bot game move by move, producing replay entries.
 
     Uses ``Game(seed)`` and ``make_bot(bot_name, seed)`` in the same order as
     ``src.bots.runner.play_game``; only ``choose_move`` is timed.
     """
-    game = Game(seed)
-    bot = make_bot(bot_name, seed)
-    initial = board_to_cells(game.board)
-    entries: list[dict] = []
-    while not game.done:
-        before = game.board
+
+    def __init__(self, bot_name: str, seed: int) -> None:
+        """Create the game and the bot and remember the initial board."""
+        self.bot_name = bot_name
+        self.seed = seed
+        self.game = Game(seed)
+        self.bot = make_bot(bot_name, seed)
+        self.initial_board: list[int] = board_to_cells(self.game.board)
+        self.entries: list[dict] = []
+
+    @property
+    def done(self) -> bool:
+        """True when the game has no legal move left."""
+        return self.game.done
+
+    def step(self) -> dict | None:
+        """Play the bot's next move and return its entry, or None if done."""
+        if self.game.done:
+            return None
+        before = self.game.board
         start = time.perf_counter()
-        direction = bot.choose_move(before)
+        direction = self.bot.choose_move(before)
         ms = (time.perf_counter() - start) * 1000
-        post, _ = move(before, direction)
-        result = game.step(direction)
-        if not result.moved:
+        entry = apply_move(self.game, direction, ms)
+        if entry is None:
             raise RuntimeError(
-                f"bot {bot_name!r} returned illegal move {direction!r} "
-                f"(seed={seed}, move={len(entries) + 1})"
+                f"bot {self.bot_name!r} returned illegal move {direction!r} "
+                f"(seed={self.seed}, move={len(self.entries) + 1})"
             )
-        pre_cells = board_to_cells(post)
-        after_cells = board_to_cells(game.board)
-        diff = [i for i in range(16) if pre_cells[i] != after_cells[i]]
-        if len(diff) != 1 or pre_cells[diff[0]] != 0:
-            raise RuntimeError(f"spawn did not change exactly one empty cell: {diff}")
-        cell = diff[0]
-        entries.append(
-            {
-                "board": board_to_cells(before),
-                "dir": direction.name,
-                "tiles": [list(m) for m in tile_movements(before, direction)],
-                "spawn": [cell, 1 << after_cells[cell]],
-                "gain": result.score_gain,
-                "score": game.score,
-                "ms": round(ms, 3),
-            }
-        )
-    return {
-        "bot": bot_name,
-        "seed": seed,
-        "initial_board": initial,
-        "final_board": board_to_cells(game.board),
-        "final_score": game.score,
-        "max_tile": game.max_tile,
-        "moves": entries,
-    }
+        self.entries.append(entry)
+        return entry
+
+    def to_game_dict(self) -> dict:
+        """Return the replay dict of the game as played so far."""
+        return {
+            "bot": self.bot_name,
+            "seed": self.seed,
+            "initial_board": self.initial_board,
+            "final_board": board_to_cells(self.game.board),
+            "final_score": self.game.score,
+            "max_tile": self.game.max_tile,
+            "moves": self.entries,
+        }
+
+
+def record_game(bot_name: str, seed: int) -> dict:
+    """Play one game to the end and return its replay dict."""
+    stepper = GameStepper(bot_name, seed)
+    while stepper.step() is not None:
+        pass
+    return stepper.to_game_dict()
 
 
 def _git_commit() -> str | None:
@@ -137,19 +174,24 @@ def _git_commit() -> str | None:
         return None
 
 
+def make_replay(games: list[dict], seed: int) -> dict:
+    """Wrap game dicts in the schema-v1 replay envelope."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "seed": seed,
+        "created": datetime.date.today().isoformat(),
+        "git_commit": _git_commit(),
+        "games": games,
+    }
+
+
 def record_replay(bot_names: list[str], seed: int) -> dict:
     """Record one game per bot on the same seed into a single replay dict.
 
     Output is deterministic apart from each move's ``ms`` and the top-level
     ``created`` and ``git_commit`` fields.
     """
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "seed": seed,
-        "created": datetime.date.today().isoformat(),
-        "git_commit": _git_commit(),
-        "games": [record_game(name, seed) for name in bot_names],
-    }
+    return make_replay([record_game(name, seed) for name in bot_names], seed)
 
 
 def main(argv: list[str] | None = None) -> None:

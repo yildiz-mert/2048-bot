@@ -21,6 +21,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 5 | Experiments: 100 games per bot with fixed seeds; log score, max tile, moves and time per move to CSV in `results/` | Done |
 | 6 | Ablation: turn heuristics off one by one; compare lookahead depths | Done |
 | 7 | Replay viewer: record a bot's game on a seed to JSON; single-file browser player with animations and side-by-side mode | Done |
+| 7b | Live viewer: local stdlib server (`python -m src.viz.live`), live bot games and two-bot races in `replay.html`, human play mode with bot suggestions | Done |
 | 8 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
 | 9 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
 
@@ -133,3 +134,13 @@ Starting point (`results/phase5_summary.csv`): `lookahead-1` 0/100 reach 2048, `
 - CLAUDE.md: `coder` also writes `viewer/`.
 - Lab note `report/notes/phase-7.md` (report-writer); short "Replay viewer" section in `report/report.md`, drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 7: replay recorder and browser viewer` (no push).
+
+### Phase 7b – Live viewer (approved 2026-12-12)
+
+- `src/viz/replay.py` (coder): move the `record_game` loop into a `GameStepper` class (`Game(seed)` and `make_bot(name, seed)` in the same order; `step()` returns one move entry in the replay schema). `record_game` uses it; its output is unchanged.
+- `src/viz/live.py` (coder): `python -m src.viz.live [--port 8048] [--host 127.0.0.1] [--no-browser]`, standard library only (`ThreadingHTTPServer`, one lock around game state). Endpoints: `GET /` (serves `viewer/replay.html`), `GET /api/bots`, `POST /api/games {bots, seed|null}` (a null seed is drawn with `secrets` and returned), `POST /api/games/<id>/step {n: 1..50}` (next n entries per bot, `null` for a finished game), `GET /api/games/<id>/replay` (replay schema v1). Human mode: `POST /api/human {seed|null, advisor}`, `POST /api/human/<id>/move {dir}`, `GET /api/human/<id>/hint`. The client drives the pace (no background threads). Validation: bot names via `make_bot`, seed in 0..2^32-1, at most 8 open games (oldest evicted), 400/404 on bad requests; no other files served.
+- `viewer/replay.html` (coder): unchanged under `file://`; when served by the live server, a live panel (1 or 2 bots, seed or random, start), the same controls and side-by-side race on a shared move counter, cumulative think time per bot, a "thinking…" hint above 150 ms, "Download JSON". Human tab: arrow keys / WASD, illegal moves shake the board, optional advisor arrow, "bot would have played X" and agreement rate. The advisor is a separate bot instance, so hints never change the game.
+- Not touched: `src/game`, `src/bots`. No new dependencies, no speed benchmark (live ms values are informational).
+- `tests/test_live.py` (tester): `GameStepper` equals `record_game` (except ms) and matches `results/phase5_games.csv` for seeds 0-2; HTTP tests on port 0 (full game equals `record_game`, random seed reproducible, batched equals single steps, finished side returns `null`, `/replay` passes schema validation, 400/404 and game limit); human mode (illegal move changes nothing, hint equals `make_bot(advisor).choose_move`, hints do not change state); `replay.html` has no external URLs; all earlier tests pass. The page is checked by hand.
+- Lab note `report/notes/phase-7b.md` (report-writer); short live-mode paragraph in the "Replay viewer" section of `report/report.md`, drafted by report-writer, reviewed and written by the commander.
+- Commit: `Phase 7b: live play server and live viewer` (no push).
