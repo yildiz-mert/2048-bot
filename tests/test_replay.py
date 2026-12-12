@@ -12,14 +12,11 @@ from src.game import Direction, Game, move
 from src.viz import replay as rp
 from src.viz.replay import board_to_cells, record_game, record_replay, tile_movements
 
+from .helpers import pack, strip_times
+
 ROOT = Path(__file__).resolve().parent.parent
 PHASE5 = ROOT / "results" / "phase5_games.csv"
 DIRS = list(Direction)
-NO_TIME = {"ms", "created", "git_commit"}
-
-
-def pack(cells):
-    return sum(e << (4 * i) for i, e in enumerate(cells))
 
 
 def apply_moves(cells, moves):
@@ -245,14 +242,6 @@ def test_games_order_and_same_seed():
     assert len({tuple(g["initial_board"]) for g in r["games"]}) == 1
     r2 = record_replay(["corner", "random"], 5)
     assert [g["bot"] for g in r2["games"]] == ["corner", "random"]
-
-
-def strip_times(obj):
-    if isinstance(obj, dict):
-        return {k: strip_times(v) for k, v in obj.items() if k not in NO_TIME}
-    if isinstance(obj, list):
-        return [strip_times(v) for v in obj]
-    return obj
 
 
 def test_recording_twice_is_identical_except_times():

@@ -8,10 +8,11 @@ from src.bots import LookaheadBot
 from src.bots.heuristics import DEFAULT_WEIGHTS, Weights, evaluate
 from src.game import Direction, Game, from_grid, legal_moves, move
 
+from .helpers import DEAD_GRID
+
 UP, DOWN, LEFT, RIGHT = Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT
 TIE_ORDER = [DOWN, LEFT, RIGHT, UP]
 
-DEAD_GRID = [[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]]
 
 
 def random_board(rng):
@@ -36,7 +37,7 @@ def test_name_and_protocol():
     assert callable(bot.choose_move) and isinstance(bot.name, str)
 
 
-@pytest.mark.parametrize("depth", [0, -1, -5])
+@pytest.mark.parametrize("depth", [0, -1, -3, -5])
 def test_depth_below_one_raises_value_error(depth):
     with pytest.raises(ValueError):
         LookaheadBot(depth)

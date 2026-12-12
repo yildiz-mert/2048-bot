@@ -9,14 +9,13 @@ from src.bots import (
     RandomBot,
     make_bot,
 )
-from src.game import Game, legal_moves
+from src.bots.heuristics import DEFAULT_WEIGHTS
+
+from .helpers import play_checked
 
 
 def test_bot_names_contents():
-    assert isinstance(BOT_NAMES, tuple)
-    # Phase 4 adds lookahead-2 etc.: only require the Phase 3 names + no dupes.
-    assert {"random", "corner", "lookahead-1"} <= set(BOT_NAMES)
-    assert len(set(BOT_NAMES)) == len(BOT_NAMES)
+    assert BOT_NAMES == ("random", "corner", "lookahead-1", "lookahead-2", "lookahead-3")
 
 
 EXPECTED = {"random": RandomBot, "corner": CornerBot, "lookahead-1": LookaheadBot}
@@ -40,16 +39,7 @@ def test_lookahead_depth_matches_name():
 
 
 def _moves(bot, game_seed, n=60):
-    g = Game(game_seed)
-    out = []
-    for _ in range(n):
-        if g.done:
-            break
-        d = bot.choose_move(g.board)
-        assert d in legal_moves(g.board)
-        out.append(int(d))
-        g.step(d)
-    return out
+    return play_checked(bot, game_seed, max_moves=n)[1]
 
 
 def test_random_bot_reproducible_with_seed():
@@ -69,7 +59,18 @@ def test_deterministic_bots_ignore_seed(name):
     assert _moves(make_bot(name, seed=1), 5) == _moves(make_bot(name, seed=99), 5)
 
 
-@pytest.mark.parametrize("name", ["", "Random", "lookahead", "lookahead-0", "lookahead-x", "nope"])
+@pytest.mark.parametrize(
+    "name",
+    ["lookahead-4", "lookahead-0", "lookahead-01", "lookahead-x", "lookahead", "", "Random", "nope"],
+)
 def test_unknown_name_raises_value_error(name):
     with pytest.raises(ValueError):
         make_bot(name)
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_make_bot_lookahead_depths(depth):
+    bot = make_bot(f"lookahead-{depth}")
+    assert type(bot) is LookaheadBot
+    assert bot.depth == depth and bot.name == f"lookahead-{depth}"
+    assert bot.weights == DEFAULT_WEIGHTS

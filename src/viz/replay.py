@@ -103,6 +103,21 @@ def apply_move(game: Game, direction: Direction, ms: float) -> dict | None:
     }
 
 
+def build_game_dict(
+    bot: str, seed: int, initial_board: list, game: Game, moves: list
+) -> dict:
+    """Build the replay dict of one game; ``moves`` is copied to a new list."""
+    return {
+        "bot": bot,
+        "seed": seed,
+        "initial_board": initial_board,
+        "final_board": board_to_cells(game.board),
+        "final_score": game.score,
+        "max_tile": game.max_tile,
+        "moves": list(moves),
+    }
+
+
 class GameStepper:
     """Plays one bot game move by move, producing replay entries.
 
@@ -143,15 +158,9 @@ class GameStepper:
 
     def to_game_dict(self) -> dict:
         """Return the replay dict of the game as played so far."""
-        return {
-            "bot": self.bot_name,
-            "seed": self.seed,
-            "initial_board": self.initial_board,
-            "final_board": board_to_cells(self.game.board),
-            "final_score": self.game.score,
-            "max_tile": self.game.max_tile,
-            "moves": self.entries,
-        }
+        return build_game_dict(
+            self.bot_name, self.seed, self.initial_board, self.game, self.entries
+        )
 
 
 def record_game(bot_name: str, seed: int) -> dict:

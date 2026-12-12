@@ -3,7 +3,8 @@
 Run from the repo root:  python experiments/smoke_lookahead1.py
 Only a smoke test; the full 100-game runs are Phase 5.
 """
-import os, sys
+import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

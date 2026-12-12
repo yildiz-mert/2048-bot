@@ -7,7 +7,11 @@ bucket; depth 4 uses the first N4_PER_BUCKET of those. use_tt=True and use_tt=Fa
 back to back (all boards TT on, then all boards TT off) for depths 2 and 3.
 Writes results/lookahead_timing.csv.
 """
-import os, platform, random, subprocess, sys, time
+import os
+import platform
+import random
+import sys
+import time
 from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,6 +22,7 @@ import pandas as pd
 
 from src.game import Game, count_empty
 from src.bots.lookahead_bot import LookaheadBot
+from common import git_commit
 
 POOL_SEEDS = list(range(100, 110))
 SAMPLE_SEED = 12345
@@ -51,14 +56,15 @@ def time_boards(bot, boards):
     bot.choose_move(boards[0])  # warm-up
     out = []
     for b in boards:
-        t0 = time.perf_counter(); bot.choose_move(b); out.append((time.perf_counter() - t0) * 1000)
+        t0 = time.perf_counter()
+        bot.choose_move(b)
+        out.append((time.perf_counter() - t0) * 1000)
     return out
 
 
 def main():
     chosen, sizes = collect_pool()
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True).stdout.strip()
+    commit = git_commit()
     meta = dict(pool_seeds=f"{POOL_SEEDS[0]}-{POOL_SEEDS[-1]}", sample_seed=SAMPLE_SEED,
                 date=date.today().isoformat(), python_version=platform.python_version(),
                 platform=platform.platform(), git_commit=commit)

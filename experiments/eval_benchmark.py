@@ -4,7 +4,11 @@ Run from the repo root:  python experiments/eval_benchmark.py
 Boards come from seeded lookahead-1 games (positions sampled across game stages).
 Writes results/eval_benchmark.csv (overwritten; one row per function and repeat).
 """
-import os, platform, random, statistics, sys, time
+import os
+import platform
+import random
+import sys
+import time
 from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,7 +55,9 @@ def main():
                 f(b)
         run()  # warm-up
         for rep in range(REPEATS):
-            t0 = time.perf_counter(); run(); dt = time.perf_counter() - t0
+            t0 = time.perf_counter()
+            run()
+            dt = time.perf_counter() - t0
             rows.append(dict(function=name, repeat=rep, n_boards=len(boards), repeats=REPEATS,
                              us_per_call=dt / len(boards) * 1e6, seed=SEED, pool_size=pool_size,
                              python_version=platform.python_version(), date=today))
@@ -63,7 +69,8 @@ def main():
     df.to_csv(out, index=False)
     s = df.groupby("function", sort=False)[["median_us_per_call", "calls_per_sec"]].first()
     print(f"seed={SEED} boards={len(boards)} (pool {pool_size}) repeats={REPEATS}")
-    print(s.round(2).to_string()); print("wrote", out)
+    print(s.round(2).to_string())
+    print("wrote", out)
 
 
 if __name__ == "__main__":

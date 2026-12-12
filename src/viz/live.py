@@ -24,7 +24,7 @@ from pathlib import Path
 
 from src.bots.registry import BOT_NAMES, make_bot
 from src.game import Direction, Game, move
-from src.viz.replay import GameStepper, apply_move, board_to_cells, make_replay
+from src.viz.replay import GameStepper, apply_move, board_to_cells, build_game_dict, make_replay
 
 MAX_SESSIONS = 8
 MAX_BODY_BYTES = 64 * 1024
@@ -117,16 +117,11 @@ class _HumanSession:
 
     def to_game_dict(self) -> dict:
         """Return the replay dict of the human game as played so far."""
-        return {
-            "bot": "human",
-            "seed": self.seed,
-            "initial_board": self.initial_board,
-            "final_board": board_to_cells(self.game.board),
-            "final_score": self.game.score,
-            "max_tile": self.game.max_tile,
-            "moves": self.entries,
-            "complete": self.game.done,
-        }
+        game = build_game_dict(
+            "human", self.seed, self.initial_board, self.game, self.entries
+        )
+        game["complete"] = self.game.done
+        return game
 
 
 class LiveState:
@@ -229,7 +224,6 @@ class LiveState:
             games = []
             for s in session.steppers:
                 g = s.to_game_dict()
-                g["moves"] = list(g["moves"])
                 g["complete"] = s.done
                 games.append(g)
             return make_replay(games, session.seed)
@@ -285,7 +279,6 @@ class LiveState:
         with self._lock:
             s = self._human(sid)
             game = s.to_game_dict()
-            game["moves"] = list(game["moves"])
             return make_replay([game], s.seed)
 
 

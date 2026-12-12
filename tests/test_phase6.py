@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from src.bots import BOT_NAMES, LookaheadBot, make_bot, play_game
+from src.bots import LookaheadBot, make_bot, play_game
 from src.bots.heuristics import DEFAULT_WEIGHTS, Weights
 from src.bots.registry import ABLATION_VARIANTS, ablation_bot_name
 from src.game import Game, legal_moves, move
@@ -57,15 +57,6 @@ def test_malformed_names_raise(name):
 def test_unknown_plain_name_still_raises():
     with pytest.raises(ValueError):
         make_bot("lookahead-9")
-
-
-def test_bot_names_unchanged():
-    assert BOT_NAMES == ("random", "corner", "lookahead-1", "lookahead-2", "lookahead-3")
-    for n in BOT_NAMES:
-        assert make_bot(n, seed=1).name == n
-    for d in (1, 2, 3):
-        b = make_bot(f"lookahead-{d}")
-        assert b.depth == d and b.weights == DEFAULT_WEIGHTS
 
 
 def test_lookahead_default_name_and_custom_name():

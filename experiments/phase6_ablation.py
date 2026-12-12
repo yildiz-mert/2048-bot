@@ -23,11 +23,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-import gzip
-import math
 import platform
 import random
-import subprocess
 import sys
 import time
 from datetime import date
@@ -41,18 +38,19 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "experiments"))
 
 from src.bots.heuristics import corner_term  # noqa: E402
-from src.bots.registry import make_bot  # noqa: E402
+from src.bots.registry import ablation_bot_name as bot_name, make_bot  # noqa: E402
 from src.bots.runner import play_game  # noqa: E402
 from src.game import count_empty, is_game_over, legal_moves, move  # noqa: E402
 from phase6_stats import holm, mcnemar_exact, paired_bootstrap_ci  # noqa: E402
+from common import (  # noqa: E402
+    BOOTSTRAP_SEED, N_BOOT, TILES, append_gzip, bootstrap_ci_mean, game_metrics,
+    git_commit, move_times_lines, parse_seeds, read_done, wilson_ci,
+)
 
 RES = REPO / "results"
 PARTS = RES / "phase6_parts"
-BOOTSTRAP_SEED = 20261211
-N_BOOT = 10_000
 POOL_SEED = 6
 POOL_N = 5000
-TILES = [2 ** k for k in range(3, 18)]
 LOO = ["no-empty", "no-mono", "no-smooth", "no-corner"]
 GAMES_COLS = [
     "bot", "depth", "variant", "seed", "score", "max_tile", "moves",
@@ -61,56 +59,6 @@ GAMES_COLS = [
     "move_to_512", "move_to_1024", "move_to_2048",
     "timing_comparable", "date", "python_version", "platform", "git_commit",
 ]
-
-
-# ----------------------------------------------------------------- helpers
-def parse_seeds(text: str) -> list[int]:
-    seeds: list[int] = []
-    for part in text.split(","):
-        if "-" in part:
-            a, b = part.split("-")
-            seeds.extend(range(int(a), int(b) + 1))
-        else:
-            seeds.append(int(part))
-    return seeds
-
-
-def git_commit() -> str:
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], cwd=REPO, text=True
-        ).strip()
-    except Exception:
-        return "unknown"
-
-
-def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
-    if n == 0:
-        return (float("nan"), float("nan"))
-    p = k / n
-    denom = 1 + z * z / n
-    centre = (p + z * z / (2 * n)) / denom
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return (centre - half, centre + half)
-
-
-def bootstrap_ci_mean(x, n_boot: int = N_BOOT, seed: int = BOOTSTRAP_SEED):
-    x = np.asarray(x, dtype=float)
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(x), size=(n_boot, len(x)))
-    means = x[idx].mean(axis=1)
-    return (float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5)))
-
-
-def bot_name(depth: int, variant: str) -> str:
-    return f"lookahead-{depth}:{variant}"
-
-
-def read_done(path: Path) -> set[tuple[str, int]]:
-    if not path.exists() or path.stat().st_size == 0:
-        return set()
-    df = pd.read_csv(path)
-    return {(b, int(s)) for b, s in zip(df["bot"], df["seed"])}
 
 
 # -------------------------------------------------------------------- run
@@ -146,15 +94,11 @@ def cmd_run(args) -> None:
                             f"{seed},{i},{b:016x}\n"
                             for i, b in enumerate(rec.boards, 1)
                         )
-                        with gzip.open(boards_path, "ab") as bf:
-                            bf.write(lines.encode())
-                    t = np.asarray(rec.move_times_ms, dtype=float)
-                    ftm = dict(rec.first_move_to_tile)
+                        append_gzip(boards_path, lines)
+                    t, stats = game_metrics(rec)
                     w.writerow([
                         name, depth, variant, seed, rec.score, rec.max_tile,
-                        rec.moves, float(t.mean()), float(np.median(t)),
-                        float(np.percentile(t, 95)), float(t.max()),
-                        int((t > 100).sum()), ftm[512], ftm[1024], ftm[2048],
+                        rec.moves, *stats,
                         comparable, date.today().isoformat(),
                         platform.python_version(), platform.platform(), commit,
                     ])
@@ -189,18 +133,11 @@ def cmd_timing(args) -> None:
                 if (name, seed) in done:
                     continue
                 rec = play_game(make_bot(name, seed), seed, record_times=True)
-                t = np.asarray(rec.move_times_ms, dtype=float)
-                ftm = dict(rec.first_move_to_tile)
-                lines = "".join(
-                    f"{name},{seed},{i},{v:.5f}\n" for i, v in enumerate(t, 1)
-                )
-                with gzip.open(times_path, "ab") as tf:
-                    tf.write(lines.encode())
+                t, stats = game_metrics(rec)
+                append_gzip(times_path, move_times_lines(name, seed, t))
                 w.writerow([
                     name, 3, variant, seed, rec.score, rec.max_tile, rec.moves,
-                    float(t.mean()), float(np.median(t)),
-                    float(np.percentile(t, 95)), float(t.max()),
-                    int((t > 100).sum()), ftm[512], ftm[1024], ftm[2048],
+                    *stats,
                     True, date.today().isoformat(), platform.python_version(),
                     platform.platform(), commit,
                 ])

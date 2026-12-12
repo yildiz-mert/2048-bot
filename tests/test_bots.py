@@ -8,42 +8,28 @@ from src.bots import Bot, CornerBot, RandomBot
 from src.bots.corner_bot import CORNER_PRIORITY
 from src.game import Direction, Game, from_grid, legal_moves
 
+from .helpers import DEAD_GRID, play_checked
+
 UP, DOWN, LEFT, RIGHT = Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT
 
-DEAD_GRID = [
-    [2, 4, 2, 4],
-    [4, 2, 4, 2],
-    [2, 4, 2, 4],
-    [4, 2, 4, 2],
-]
 Z = [0, 0, 0, 0]
 
 SEEDS = list(range(20))
 
 
-def make_bot(kind, seed):
+def build_bot(kind, seed):
     return RandomBot(seed) if kind == "random" else CornerBot()
 
 
 def drive(bot, game_seed):
     """Play a full game manually, asserting every move is legal."""
-    g = Game(game_seed)
-    n = 0
-    while not g.done:
-        legal = legal_moves(g.board)
-        assert legal, "game not done but no legal moves"
-        d = bot.choose_move(g.board)
-        assert d in legal, f"illegal move {d} (game seed {game_seed}, move {n})"
-        assert g.step(d).moved
-        n += 1
-    assert not legal_moves(g.board)
-    return g
+    return play_checked(bot, game_seed)[0]
 
 
 @pytest.mark.parametrize("kind", ["random", "corner"])
 def test_all_moves_legal_over_20_games(kind):
     for seed in SEEDS:
-        g = drive(make_bot(kind, seed), seed)
+        g = drive(build_bot(kind, seed), seed)
         assert g.moves > 0
 
 

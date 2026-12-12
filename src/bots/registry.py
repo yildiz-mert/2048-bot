@@ -69,12 +69,8 @@ def make_bot(name: str, seed: int | None = None) -> Bot:
         return RandomBot(0 if seed is None else seed)
     if name == "corner":
         return CornerBot()
-    if name == "lookahead-1":
-        return LookaheadBot(1)
-    if name == "lookahead-2":
-        return LookaheadBot(2)
-    if name == "lookahead-3":
-        return LookaheadBot(3)
+    if name in BOT_NAMES and name.startswith(_ABLATION_PREFIX):
+        return LookaheadBot(int(name[len(_ABLATION_PREFIX):]))
     if ":" in name:
         return _make_ablation_bot(name)
     raise ValueError(f"unknown bot {name!r}; valid names: {', '.join(BOT_NAMES)}")

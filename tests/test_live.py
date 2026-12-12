@@ -1,6 +1,5 @@
 """Tests for Phase 7b: GameStepper, the live server (HTTP and LiveState), human mode."""
 
-import csv
 import http.client
 import json
 import re
@@ -13,24 +12,12 @@ from src.bots import make_bot
 from src.game import Direction, Game, move
 from src.viz import live
 from src.viz.live import ApiError, LiveState, MAX_SEED, MAX_SESSIONS, make_server
-from src.viz.replay import GameStepper, apply_move, board_to_cells, record_game
+from src.viz.replay import GameStepper, board_to_cells, record_game
+
+from .helpers import pack, strip_times
 
 ROOT = Path(__file__).resolve().parent.parent
-PHASE5 = ROOT / "results" / "phase5_games.csv"
 VIEWER = ROOT / "viewer" / "replay.html"
-NO_TIME = {"ms", "created", "git_commit"}
-
-
-def strip_times(obj):
-    if isinstance(obj, dict):
-        return {k: strip_times(v) for k, v in obj.items() if k not in NO_TIME}
-    if isinstance(obj, list):
-        return [strip_times(v) for v in obj]
-    return obj
-
-
-def pack(cells):
-    return sum(c << (4 * i) for i, c in enumerate(cells))
 
 
 # ---------------------------------------------------------------- server fixture
@@ -110,18 +97,6 @@ def test_stepper_equals_record_game(name, seed):
     assert strip_times({"m": entries}) == strip_times({"m": g["moves"]})
     d = st.to_game_dict()
     assert strip_times(d) == strip_times(g)
-
-
-@pytest.mark.skipif(not PHASE5.exists(), reason="results/phase5_games.csv missing")
-@pytest.mark.parametrize("name", ["lookahead-1", "corner", "random"])
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_record_game_matches_phase5(name, seed):
-    with open(PHASE5, newline="") as f:
-        row = {(r["bot"], int(r["seed"])): r for r in csv.DictReader(f)}[(name, seed)]
-    g = record_game(name, seed)
-    assert g["final_score"] == int(row["score"])
-    assert len(g["moves"]) == int(row["moves"])
-    assert g["max_tile"] == int(row["max_tile"])
 
 
 def test_to_game_dict_partial_state_consistent():
@@ -626,7 +601,7 @@ def test_human_bad_new_400(client, body):
     assert client.post("/api/human", body)[0] == 400
 
 
-def test_sessions_shared_pool_eviction(state=None):
+def test_sessions_shared_pool_eviction():
     s = LiveState(max_sessions=3)
     a = s.new_human({"seed": 1, "advisor": "corner"})["id"]
     g1 = s.new_games({"bots": ["corner"], "seed": 1})["id"]

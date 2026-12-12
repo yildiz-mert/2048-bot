@@ -74,9 +74,8 @@ def play_game(
                 f"bot {bot.name!r} returned illegal move {direction!r} "
                 f"(seed={seed}, move={len(times)})"
             )
-        if pending and game.max_tile >= pending[0]:
-            while pending and game.max_tile >= pending[0]:
-                reached[pending.pop(0)] = game.moves
+        while pending and game.max_tile >= pending[0]:
+            reached[pending.pop(0)] = game.moves
     total = sum(times)
     n = len(times)
     return GameRecord(

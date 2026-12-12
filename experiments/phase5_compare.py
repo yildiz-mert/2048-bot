@@ -20,9 +20,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-import gzip
 import platform
-import subprocess
 import sys
 import time
 from datetime import date
@@ -36,12 +34,12 @@ sys.path.insert(0, str(REPO))
 
 from src.bots.registry import make_bot  # noqa: E402
 from src.bots.runner import play_game  # noqa: E402
+from common import (  # noqa: E402
+    BOOTSTRAP_SEED, N_BOOT, TILES, append_gzip, bootstrap_ci_mean, game_metrics,
+    git_commit, move_times_lines, parse_seeds, read_done, read_games, wilson_ci,
+)
 
 DEFAULT_BOTS = ["random", "corner", "lookahead-1", "lookahead-2", "lookahead-3"]
-BOOTSTRAP_SEED = 20261211
-N_BOOT = 10_000
-MILESTONES = (512, 1024, 2048)
-TILES = [2 ** k for k in range(3, 18)]  # histogram columns 8 .. 131072
 GAMES_COLS = [
     "bot", "seed", "score", "max_tile", "moves",
     "mean_ms_per_move", "median_ms_per_move", "p95_ms_per_move",
@@ -51,59 +49,10 @@ GAMES_COLS = [
 ]
 
 
-def parse_seeds(text: str) -> list[int]:
-    seeds: list[int] = []
-    for part in text.split(","):
-        if "-" in part:
-            a, b = part.split("-")
-            seeds.extend(range(int(a), int(b) + 1))
-        else:
-            seeds.append(int(part))
-    return seeds
-
-
-def git_commit() -> str:
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], cwd=REPO, text=True
-        ).strip()
-    except Exception:
-        return "unknown"
-
-
-def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
-    """Wilson score interval for a binomial proportion."""
-    if n == 0:
-        return (float("nan"), float("nan"))
-    p = k / n
-    denom = 1 + z * z / n
-    centre = (p + z * z / (2 * n)) / denom
-    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return (float(centre - half), float(centre + half))
-
-
-def bootstrap_ci_mean(x, n_boot: int = N_BOOT, seed: int = BOOTSTRAP_SEED):
-    """95% percentile bootstrap CI of the mean."""
-    x = np.asarray(x, dtype=float)
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(x), size=(n_boot, len(x)))
-    means = x[idx].mean(axis=1)
-    return (float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5)))
-
-
-def read_games(path: Path) -> pd.DataFrame:
-    if not path.exists():
-        return pd.DataFrame(columns=GAMES_COLS)
-    return pd.read_csv(path)
-
-
 def run_games(out: Path, bots: list[str], seeds: list[int]) -> None:
     games_path = out / "phase5_games.csv"
     times_path = out / "phase5_move_times.csv.gz"
-    done = set()
-    existing = read_games(games_path)
-    for b, s in zip(existing["bot"], existing["seed"]):
-        done.add((b, int(s)))
+    done = read_done(games_path)
     new_file = not games_path.exists() or games_path.stat().st_size == 0
     commit = git_commit()
     t_start = time.time()
@@ -117,21 +66,12 @@ def run_games(out: Path, bots: list[str], seeds: list[int]) -> None:
                 if (bot_name, seed) in done:
                     continue
                 rec = play_game(make_bot(bot_name, seed), seed, record_times=True)
-                t = np.asarray(rec.move_times_ms, dtype=float)
-                ftm = dict(rec.first_move_to_tile)
+                t, stats = game_metrics(rec)
                 # Move times first, then the games row: a crash in between
                 # leaves orphan times that are ignored (no games row).
-                lines = "".join(
-                    f"{bot_name},{seed},{i},{v:.5f}\n" for i, v in enumerate(t, 1)
-                )
-                with gzip.open(times_path, "ab") as tf:
-                    tf.write(lines.encode())
+                append_gzip(times_path, move_times_lines(bot_name, seed, t))
                 writer.writerow([
-                    bot_name, seed, rec.score, rec.max_tile, rec.moves,
-                    float(t.mean()), float(np.median(t)),
-                    float(np.percentile(t, 95)), float(t.max()),
-                    int((t > 100).sum()),
-                    ftm[512], ftm[1024], ftm[2048],
+                    bot_name, seed, rec.score, rec.max_tile, rec.moves, *stats,
                     date.today().isoformat(), platform.python_version(),
                     platform.platform(), commit,
                 ])
@@ -156,11 +96,12 @@ def read_move_times(out: Path, games: pd.DataFrame) -> pd.DataFrame:
 
 
 def summarize(out: Path, bots: list[str]) -> pd.DataFrame:
-    games = read_games(out / "phase5_games.csv").drop_duplicates(
+    games = read_games(out / "phase5_games.csv", GAMES_COLS).drop_duplicates(
         ["bot", "seed"], keep="last"
     )
     mt = read_move_times(out, games)
     rows = []
+    commit = git_commit()
     for bot in bots:
         g = games[games["bot"] == bot]
         if g.empty:
@@ -200,7 +141,7 @@ def summarize(out: Path, bots: list[str]) -> pd.DataFrame:
             "seeds": f"{g['seed'].min()}-{g['seed'].max()}",
             "date": date.today().isoformat(),
             "python_version": platform.python_version(),
-            "git_commit": git_commit(),
+            "git_commit": commit,
         })
         rows.append(row)
     df = pd.DataFrame(rows)
@@ -209,7 +150,7 @@ def summarize(out: Path, bots: list[str]) -> pd.DataFrame:
 
 
 def run_checks(out: Path, bots: list[str], recheck_seeds: list[int]) -> pd.DataFrame:
-    games = read_games(out / "phase5_games.csv")
+    games = read_games(out / "phase5_games.csv", GAMES_COLS)
     rows = []
     cols = ["score", "max_tile", "moves"]
     # (a) compare with Phase 4 smoke results, seeds 0-9

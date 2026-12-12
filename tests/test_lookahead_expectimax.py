@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from src.bots import BOT_NAMES, LookaheadBot, make_bot, play_game
+from src.bots import LookaheadBot, make_bot, play_game
 from src.bots.heuristics import DEFAULT_WEIGHTS, Weights, evaluate
 from src.bots.lookahead_bot import GAME_OVER_VALUE, TIE_BREAK_ORDER
 from src.game import (
@@ -17,6 +17,7 @@ from src.game import (
     to_grid,
 )
 
+from .helpers import DEAD_GRID, play_checked
 from .reference_expectimax import ref_root_values
 
 UP, DOWN, LEFT, RIGHT = Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT
@@ -281,14 +282,8 @@ def test_deeper_bots_construct_and_play_legal_moves(depth):
         assert bot.choose_move(b) in legal_moves(b)
 
 
-@pytest.mark.parametrize("depth", [0, -1, -3])
-def test_depth_below_one_still_raises(depth):
-    with pytest.raises(ValueError):
-        LookaheadBot(depth)
-
-
 def test_game_over_board_behaviour_depth2():
-    dead = from_grid([[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]])
+    dead = from_grid(DEAD_GRID)
     bot = LookaheadBot(2)
     assert bot.root_values(dead) == {}
     with pytest.raises(ValueError):
@@ -298,14 +293,7 @@ def test_game_over_board_behaviour_depth2():
 # ---------------- full games -------------------------------------------------
 
 def _play_checking_legality(bot, seed, max_moves=None):
-    g = Game(seed)
-    n = 0
-    while not g.done and (max_moves is None or n < max_moves):
-        d = bot.choose_move(g.board)
-        assert d in legal_moves(g.board), f"illegal {d} seed {seed} move {n}"
-        assert g.step(d).moved
-        n += 1
-    return n
+    return len(play_checked(bot, seed, max_moves)[1])
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -369,20 +357,3 @@ def test_make_bot_instances_play_identically():
         return out
     assert seq(make_bot("lookahead-2")) == seq(make_bot("lookahead-2", seed=123))
 
-
-# ---------------- registry ---------------------------------------------------
-
-def test_registry_names_exact():
-    assert BOT_NAMES == ("random", "corner", "lookahead-1", "lookahead-2", "lookahead-3")
-
-
-@pytest.mark.parametrize("depth", [1, 2, 3])
-def test_make_bot_lookahead_depths(depth):
-    bot = make_bot(f"lookahead-{depth}")
-    assert type(bot) is LookaheadBot
-    assert bot.depth == depth and bot.name == f"lookahead-{depth}"
-
-
-def test_lookahead4_not_registered():
-    with pytest.raises(ValueError):
-        make_bot("lookahead-4")

@@ -5,17 +5,11 @@ import random
 import pytest
 
 from src.game import Direction, Game, StepResult, from_grid, legal_moves, to_grid
+from tests.helpers import DEAD_GRID
 from tests.reference_board import ref_move, ref_spawn
 
 UP, DOWN, LEFT, RIGHT = Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT
 
-# Full board, no equal neighbours anywhere: game over.
-DEAD_GRID = [
-    [2, 4, 2, 4],
-    [4, 2, 4, 2],
-    [2, 4, 2, 4],
-    [4, 2, 4, 2],
-]
 
 
 def tiles(board):
