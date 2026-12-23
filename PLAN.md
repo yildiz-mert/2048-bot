@@ -131,7 +131,7 @@ Starting point (`results/phase5_summary.csv`): `lookahead-1` 0/100 reach 2048, `
   - Side by side: with two games in the file, both boards advance on a shared move counter; a finished game stays on its last board with a "Game over" overlay; score difference shown.
 - `tests/test_replay.py` (tester): JSON schema and metadata; movements applied to the board before give the post-move board (all four directions, hand-built merge cases); spawn lands on exactly one empty cell with value 2 or 4; replaying the record through the engine reproduces every board; score, moves and max tile equal `play_game` and, for seeds 0-2, `results/phase5_games.csv`; recording twice gives identical JSON apart from times; all earlier tests pass. The HTML is checked by hand in a browser.
 - `results/replays/` (experiment-runner): pick a seed from `results/phase5_games.csv` where `lookahead-2` misses 2048 and `lookahead-3` reaches it; record both side by side. No speed benchmark.
-- CLAUDE.md: `coder` also writes `viewer/`.
+- Project rules: `coder` also writes `viewer/`.
 - Lab note `report/notes/phase-7.md` (report-writer); short "Replay viewer" section in `report/report.md`, drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 7: replay recorder and browser viewer` (no push).
 

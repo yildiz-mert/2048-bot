@@ -83,3 +83,7 @@ results/       CSV results, figures, example replays
 tests/         pytest tests
 report/        report.md and lab notes
 ```
+
+## How this was built
+
+I designed the research question and directed the experiments; the code was written with Claude Code under my review. The roadmap is in [PLAN.md](PLAN.md).
