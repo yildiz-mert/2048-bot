@@ -101,10 +101,10 @@ $`L`$ adds up the drops when reading a line left to right and $`R`$ adds up the 
 **smooth** (weight 30, an untuned starting guess) is a penalty:
 
 ```math
-\text{smooth}(s) = \sum_{\text{lines}} \; \sum_{\text{consecutive non-empty tiles } a, b} |r_a - r_b|
+\text{smooth}(s) = \sum_{\ell} \; \sum_{(a,b) \in N(\ell)} |r_a - r_b|
 ```
 
-It adds up the size gaps between tiles that sit next to each other in a line once the empty cells are skipped. Similar tiles next to each other are easy to merge.
+Here $`\ell`$ runs over the 8 lines and $`N(\ell)`$ is the set of neighbouring tile pairs in that line, with empty cells skipped. It adds up the size gaps between tiles that sit next to each other in a line once the empty cells are skipped. Similar tiles next to each other are easy to merge.
 
 **corner** (weight 2000, an untuned starting guess) is 1 if a tile with the largest exponent sits in any of the four corners, otherwise 0.
 
