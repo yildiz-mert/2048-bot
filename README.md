@@ -2,7 +2,7 @@
 
 How much does looking ahead help in 2048? This project compares five bots: `random`, `corner` (a fixed move priority that keeps the biggest tile in a corner), and three lookahead bots that search 1, 2 and 3 of their own moves ahead. Over 100 games per bot, `lookahead-3` reaches the 2048 tile in 91 games and `lookahead-2` in 61. `random`, `corner` and `lookahead-1` never reach it. Every bot stays under 100 ms per move.
 
-<!-- Demo GIF goes here: ![lookahead-2 vs lookahead-3 on seed 36](docs/demo.gif) -->
+![lookahead-2 vs lookahead-3 on seed 36](docs/demo.gif)
 
 ## Results
 
