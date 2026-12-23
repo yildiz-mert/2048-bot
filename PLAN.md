@@ -23,7 +23,7 @@ Lab note contents: what we built, which algorithm and why, results with numbers 
 | 7 | Replay viewer: record a bot's game on a seed to JSON; single-file browser player with animations and side-by-side mode | Done |
 | 7b | Live viewer: local stdlib server (`python -m src.viz.live`), live bot games and two-bot races in `replay.html`, human play mode with bot suggestions | Done |
 | 8 | Improvement loop: `researcher` proposes, `coder` implements, `experiment-runner` tests against the previous best bot with the same seeds | Not started |
-| 9 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Not started |
+| 9 | Report: `report-writer` drafts the final `report/report.md` text with results and plots; commander reviews and writes it | Done |
 
 ## Phase details
 
@@ -144,3 +144,15 @@ Starting point (`results/phase5_summary.csv`): `lookahead-1` 0/100 reach 2048, `
 - `tests/test_live.py` (tester): `GameStepper` equals `record_game` (except ms) and matches `results/phase5_games.csv` for seeds 0-2; HTTP tests on port 0 (full game equals `record_game`, random seed reproducible, batched equals single steps, finished side returns `null`, `/replay` passes schema validation, 400/404 and game limit); human mode (illegal move changes nothing, hint equals `make_bot(advisor).choose_move`, hints do not change state); `replay.html` has no external URLs; all earlier tests pass. The page is checked by hand.
 - Lab note `report/notes/phase-7b.md` (report-writer); short live-mode paragraph in the "Replay viewer" section of `report/report.md`, drafted by report-writer, reviewed and written by the commander.
 - Commit: `Phase 7b: live play server and live viewer` (no push).
+
+### Phase 9 – Final report and README (approved 2026-12-23)
+
+Phase 8 (improvement loop) is skipped for now and listed as future work. No new experiments: every number comes from `results/`.
+
+- `README.md` (commander, from report-writer's draft): short showcase without source notes; main result table, `results/figures/reach_2048.png`, a demo GIF slot left as an HTML comment (`docs/demo.gif` does not exist yet), "How it works", run commands, link to the report.
+- `report/report.md` (commander, from report-writer's draft): rewritten by question instead of by phase: question, "The math behind the lookahead", experimental method, results, ablation, limitations, future work, appendix. Sources as one short line under each table or figure.
+- Math section: expectimax formulas in GitHub math, each followed by a plain explanation; 0.9 / 0.1 spawn odds; worked example on `TRAP_GRID` from `tests/test_lookahead_expectimax.py` (values computed with the project code); every heuristic term with its weight; the 512 inner-cell example (penalty only when the tile is in an inner cell of its line); branching as an approximate estimate 4^d (2E)^(d-1) under a constant-E assumption (merges can add empty cells), not a bound; why depth 3 (`lookahead-4` 130.52 ms mean in `results/lookahead_timing.csv`).
+- `experiments/make_figures.py` (experiment-runner): three PNGs in `results/figures/` from existing CSVs only.
+- Lab note `report/notes/phase-9.md` (report-writer).
+- Checks: figures and every number in the texts compared with the CSVs; full test suite passes.
+- One commit: `Phase 9: final report, README and figures` (no push).
