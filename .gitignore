@@ -225,3 +225,6 @@ __marimo__/
 # Claude Code project config (kept local)
 .claude/
 CLAUDE.md
+
+# Per-phase lab notes (kept local)
+report/notes/

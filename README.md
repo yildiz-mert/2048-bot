@@ -55,7 +55,7 @@ Record a replay of two bots on the same seed, then open `viewer/replay.html` in 
 python -m src.viz.replay --bots lookahead-2 lookahead-3 --seed 7 --out results/replays/seed7.json
 ```
 
-Watch bots play live, or play yourself with a bot's hints (opens http://127.0.0.1:8048/):
+Watch bots play live, or play yourself with a bot's hints (opens http://127.0.0.1:8048/). The server is for local use only and has no authentication.
 
 ```bash
 python -m src.viz.live
@@ -81,7 +81,7 @@ viewer/        browser viewer
 experiments/   experiment and benchmark scripts
 results/       CSV results, figures, example replays
 tests/         pytest tests
-report/        report.md and lab notes
+report/        report.md
 ```
 
 ## How this was built

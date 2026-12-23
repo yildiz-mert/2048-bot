@@ -182,7 +182,9 @@ The search is exact by design. nneonneo/2048-ai uses probability pruning and an 
 - Reach rates: Wilson 95% CI. A game "reached" a tile if its max tile is at least that tile.
 - Paired comparisons (ablation): paired bootstrap CI of the score difference, and an exact McNemar test on the games where exactly one of the two bots reached 2048. A Holm correction is applied over the 12 leave-one-out comparisons (4 variants x 3 depths).
 
-**Timing rules.** Only the `choose_move` call is timed, not the game step. Benchmarks ran sequentially on a quiet machine. The parallel Phase 6 outcome runs (6 processes) are flagged `timing_comparable = False` and are not used for timing; Phase 6 timing comes from a separate sequential run. A Phase 2 benchmark disturbed by other work was up to 33% slower, so only runs measured back to back are compared.
+**Corner agreement boards.** The 5,000 boards for the move-agreement test (T1) were sampled with `random.Random(6)` from a pool of 47,972 boards taken from the `full` depth-3 games, seeds 0-19.
+
+**Timing rules.** Only the `choose_move` call is timed, not the game step. Benchmarks ran sequentially on a quiet machine. The parallel Phase 6 outcome runs (6 processes) are flagged `timing_comparable = False` and are not used for timing; Phase 6 timing comes from a separate sequential run. A Phase 2 benchmark disturbed by other work was up to 33% slower, so only runs measured back to back are compared. The timing pool is the boards before each move in `lookahead-2` games with seeds 100-109, bucketed by number of empty cells and sampled with `random.Random(12345)`: 50 per bucket for depths 1-3 and the first 8 per bucket for depth 4. Each board is timed once after one warm-up call.
 
 **Consistency checks.** `results/phase5_checks.csv` (53 rows, all passed): seeds 0-9 of all five bots match the 10-game smoke runs of Phase 4 exactly in score, max tile and moves, and a rerun of `lookahead-3` on seeds 0, 1 and 2 is identical. `results/phase6_checks.csv` (325 rows, all passed): all 3,900 expected (bot, seed) pairs are present, the `full` replays equal the Phase 5 rows, and reruns of seeds 0-2 per variant are identical.
 
@@ -379,7 +381,8 @@ These means are not a clean per-term cost, because they also depend on game leng
 
 ## Limitations
 
-- **Untuned weights.** Only the empty (270) and monotonicity (47, power 4) weights come from a source (nneonneo/2048-ai). Smoothness (30) and corner (2000) are untuned guesses, and the heuristic scale interacts with the game-over value. The numbers say how well lookahead does with this particular heuristic, not how well it could do with a tuned one.
+- **Untuned weights.** Only the empty (270) and monotonicity (47, power 4) weights come from a source (nneonneo/2048-ai). Smoothness (30) and corner (2000) are untuned guesses, and the heuristic scale interacts with the game-over value. The numbers say how well lookahead does with this particular heuristic, not how well it could do with a tuned one. The empty and monotonicity weights were tuned by nneonneo/2048-ai for a different, deeper search with more terms, so they may not be optimal for this four-term heuristic.
+- **Game-over value not studied.** A tiny non-zero chance of dying, multiplied by the game-over value of $`-10^9`$, can swamp small heuristic differences. If every move loses, the choice among them is arbitrary. Neither effect was studied.
 - **Wide intervals.** The Wilson interval for `lookahead-2` is about 0.19 wide (derived), so differences of a few percent between variants cannot be resolved with 100 games.
 - **One machine.** All timings come from one machine (macOS, Python 3.12.7), so the time budget statement holds for this machine.
 - **Unexplained time spikes.** A few moves in single games are much slower than the p95 (for example 9.966 ms against a p95 of 0.6788 ms for `lookahead-2`, and 61.349 ms against 13.939 ms for `lookahead-3`). These two were not re-timed in a comparable run. The `lookahead-2` spikes of the Phase 4 smoke test (seeds 0 and 9) did not recur when the same games were replayed in Phase 5. The depth-3 maxima of Phase 5 (61.349 ms, seed 16) and of the Phase 6 timing run (61.852 ms, seed 2) are close but come from different seeds; seed 2 is the same game in both runs (same score and moves), yet its Phase 5 max is 20.810 ms (results/phase5_games.csv, results/phase6_timing_games.csv). So at least the seed 2 spike is not tied to a position. The cause was not investigated.
@@ -440,7 +443,3 @@ The 10-game smoke runs of Phases 3 and 4 (seeds 0-9) are in results/phase3_smoke
 ### Replay and live viewer
 
 `python -m src.viz.replay` records full games to JSON (schema version 1: per move the board before the move, direction, tile movements, spawn, score gain and the think time), and `viewer/replay.html` plays them back in a browser, also side by side for two bots. `python -m src.viz.live` serves the same page with a live mode (one or two bots on the same seed) and a human mode with an advisor bot's hints. Two example replays (`lookahead-2` against `lookahead-3`, seeds 1 and 36) are in results/replays/. All 4 recorded games match results/phase5_games.csv in score, moves and max tile (results/replays/checks.csv). The `ms` values in replays and live games are not benchmark data. The HTML page was checked by hand only.
-
-### Lab notes
-
-Full per-phase notes (what was built, why, surprises, open questions) are in `report/notes/phase-1.md` to `report/notes/phase-9.md`.
