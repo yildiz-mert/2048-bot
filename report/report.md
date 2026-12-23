@@ -39,7 +39,7 @@ A depth-d bot looks at d of its own moves. Between two own moves there is a chan
 ### The root decision
 
 ```math
-a^* = \operatorname{argmax}_{a \in A(s)} \; C_{d-1}\big(T(s,a)\big)
+a^* = \underset{a \in A(s)}{\arg\max} \; C_{d-1}\big(T(s,a)\big)
 ```
 
 The bot tries every legal move, asks how good the resulting board is with $`d-1`$ own moves still to come, and plays the best one. Ties go to the first direction in the order DOWN, LEFT, RIGHT, UP.
@@ -63,7 +63,7 @@ After a legal move there is always at least one empty cell (a merge frees a cell
 ```math
 M_k(s) =
 \begin{cases}
-\max_{a \in A(s)} C_{k-1}\big(T(s,a)\big) & A(s) \neq \emptyset \\[4pt]
+\underset{a \in A(s)}{\max} C_{k-1}\big(T(s,a)\big) & A(s) \neq \emptyset \\[4pt]
 -10^9 & A(s) = \emptyset
 \end{cases}
 ```
@@ -80,24 +80,33 @@ H(s) = 270\,\text{empty}(s) - 47\,\text{mono}(s) - 30\,\text{smooth}(s) + 2000\,
 
 $`H`$ is a weighted sum of four terms, and higher is better. All terms use tile exponents $`r`$ (empty is 0, a 2 is 1, a 4 is 2, ..., a 512 is 9), not tile values.
 
-- **empty** (weight 270, from nneonneo/2048-ai) is the number of empty cells. Free cells mean room to keep playing.
-- **mono** (weight 47, power 4, from nneonneo/2048-ai) is a penalty and is subtracted. For each of the 8 lines (4 rows, 4 columns) with exponents $`r_0 \dots r_3`$:
+**empty** (weight 270, from nneonneo/2048-ai) is the number of empty cells. Free cells mean room to keep playing.
 
-  ```math
-  L = \sum_{i=1}^{3} \max(0,\, r_{i-1}^4 - r_i^4), \qquad
-  R = \sum_{i=1}^{3} \max(0,\, r_i^4 - r_{i-1}^4), \qquad
-  \text{penalty} = \min(L, R)
-  ```
+**mono** (weight 47, power 4, from nneonneo/2048-ai) is a penalty and is subtracted. For each of the 8 lines (4 rows, 4 columns) with exponents $`r_0 \dots r_3`$:
 
-  $`L`$ adds up the drops when reading a line left to right and $`R`$ adds up the rises, so a line that only rises or only falls costs nothing. `mono` is the sum over the 8 lines; empty cells count as $`r = 0`$, and the fourth power makes big tiles matter far more than small ones.
-- **smooth** (weight 30, an untuned starting guess) is a penalty:
+```math
+L = \sum_{i=1}^{3} \max(0,\, r_{i-1}^4 - r_i^4)
+```
 
-  ```math
-  \text{smooth}(s) = \sum_{\text{lines}} \; \sum_{\text{consecutive non-empty tiles } a, b} |r_a - r_b|
-  ```
+```math
+R = \sum_{i=1}^{3} \max(0,\, r_i^4 - r_{i-1}^4)
+```
 
-  It adds up the size gaps between tiles that sit next to each other in a line once the empty cells are skipped. Similar tiles next to each other are easy to merge.
-- **corner** (weight 2000, an untuned starting guess) is 1 if a tile with the largest exponent sits in any of the four corners, otherwise 0.
+```math
+\text{penalty} = \min(L, R)
+```
+
+$`L`$ adds up the drops when reading a line left to right and $`R`$ adds up the rises, so a line that only rises or only falls costs nothing. `mono` is the sum over the 8 lines; empty cells count as $`r = 0`$, and the fourth power makes big tiles matter far more than small ones.
+
+**smooth** (weight 30, an untuned starting guess) is a penalty:
+
+```math
+\text{smooth}(s) = \sum_{\text{lines}} \; \sum_{\text{consecutive non-empty tiles } a, b} |r_a - r_b|
+```
+
+It adds up the size gaps between tiles that sit next to each other in a line once the empty cells are skipped. Similar tiles next to each other are easy to merge.
+
+**corner** (weight 2000, an untuned starting guess) is 1 if a tile with the largest exponent sits in any of the four corners, otherwise 0.
 
 Scale example (from the formulas, checked against the code's row table). A lone 512 ($`r = 9`$) in an inner cell of a row or column (not at either end), with empty cells on both sides in that line, costs $`9^4 = 6561`$ in that line, which is $`47 \times 6561 = 308{,}367`$ after the weight. The same tile at either end of that line costs 0 in that line, and a tile in a corner is at the end of both its row and its column. For comparison, the whole corner bonus is 2000, and a lone 8 ($`r = 3`$) in an inner cell already costs $`47 \times 81 = 3{,}807`$. This is why monotonicity dominates the heuristic and the corner term is nearly redundant (see the ablation).
 
