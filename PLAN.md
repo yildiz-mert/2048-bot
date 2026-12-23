@@ -18,7 +18,7 @@ I compare bots that look 1, 2 and 3 of their own moves ahead with two simple bas
 
 ## Decision rule for the corner test (Phase 6)
 
-Written before running the experiment. Removing the corner term is compared with the full bot:
+This was the primary test, and the rule was written before running the experiment. Removing the corner term is compared with the full bot:
 
 - **Ineffective:** the bots agree on at least 99% of moves at every depth, McNemar p >= 0.05, and the paired score CI contains 0.
 - **Useful:** the full bot is significantly better.

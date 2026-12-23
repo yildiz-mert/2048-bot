@@ -4,7 +4,7 @@ Built only on the grid-based ``reference_board`` moves. Nothing from the bot's
 search is reused; only ``evaluate`` and ``from_grid`` (the leaf function) come
 from ``src``.
 
-Definition (see PLAN.md): root = own move over legal directions; after an own
+Definition (see "The math behind the lookahead" in report/report.md): root = own move over legal directions; after an own
 move with 0 moves left, the leaf is ``evaluate`` of the moved board (no
 spawn); otherwise a chance node follows (uniform empty cell, 2 with p = 0.9,
 4 with p = 0.1) and then a max node over the moves that change the grid. A max
